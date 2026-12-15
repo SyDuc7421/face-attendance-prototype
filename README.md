@@ -22,7 +22,7 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 
 ## Tunables (env vars)
 `MATCH_THRESHOLD` (0.40 cosine), `LIVENESS_THRESHOLD` (0.50), `MIN_FACE_SIZE` (80 px), `COOLDOWN_SEC` (300),
-`DUP_THRESHOLD` (0.55), `ORT_THREADS`. CUDA is used automatically if `onnxruntime-gpu` is installed.
+`DUP_THRESHOLD` (0.55), `ORT_THREADS`. Provider order is CUDA (`onnxruntime-gpu`), then CoreML (the stock `onnxruntime` wheel on macOS), then CPU; the first one available is used.
 
 ## Layout
     server/engine.py   SCRFD + ArcFace + MiniFASNet wrappers (onnxruntime only)
