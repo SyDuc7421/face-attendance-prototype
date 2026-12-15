@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+python-multipart
+onnxruntime        # or onnxruntime-gpu on a CUDA server
+opencv-python-headless
+numpy

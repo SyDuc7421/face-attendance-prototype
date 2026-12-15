@@ -1,0 +1,244 @@
+"""Face attendance prototype API.
+
+Run:  uvicorn app:app --host 0.0.0.0 --port 8000   (from the server/ directory)
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from engine import FaceEngine
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE, "attendance.db"))
+CLIENT_DIR = os.path.join(BASE, "..", "client")
+
+# ---- tunables (env overridable) ----
+MATCH_THRESHOLD = float(os.environ.get("MATCH_THRESHOLD", "0.40"))     # cosine similarity
+LIVENESS_THRESHOLD = float(os.environ.get("LIVENESS_THRESHOLD", "0.50"))
+MIN_FACE_SIZE = int(os.environ.get("MIN_FACE_SIZE", "80"))             # px, shorter side of bbox
+MIN_DET_SCORE = float(os.environ.get("MIN_DET_SCORE", "0.60"))
+COOLDOWN_SEC = int(os.environ.get("COOLDOWN_SEC", "300"))              # don't log same person twice
+DUP_THRESHOLD = float(os.environ.get("DUP_THRESHOLD", "0.55"))         # enroll: face already registered
+
+engine: FaceEngine
+db_lock = threading.Lock()
+db: sqlite3.Connection
+# in-memory gallery: matrix of embeddings + owner ids
+gallery_vecs = np.zeros((0, 512), np.float32)
+gallery_uid = np.zeros((0,), np.int64)
+user_names: dict[int, tuple[str, str]] = {}   # id -> (code, name)
+
+
+def init_db() -> None:
+    global db
+    db = sqlite3.connect(DB_PATH, check_same_thread=False)
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS users(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+        created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS embeddings(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, vec BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS logs(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        ts TEXT NOT NULL, similarity REAL NOT NULL, liveness REAL NOT NULL);
+    PRAGMA foreign_keys=ON;
+    """)
+    db.commit()
+
+
+def reload_gallery() -> None:
+    global gallery_vecs, gallery_uid, user_names
+    rows = db.execute("SELECT user_id, vec FROM embeddings").fetchall()
+    if rows:
+        gallery_vecs = np.stack([np.frombuffer(r[1], np.float32) for r in rows])
+        gallery_uid = np.array([r[0] for r in rows], np.int64)
+    else:
+        gallery_vecs, gallery_uid = np.zeros((0, 512), np.float32), np.zeros((0,), np.int64)
+    user_names = {r[0]: (r[1], r[2]) for r in db.execute("SELECT id, code, name FROM users")}
+
+
+def match(vec: np.ndarray) -> tuple[int | None, float]:
+    """Best cosine similarity per user (max over that user's samples)."""
+    if gallery_vecs.shape[0] == 0:
+        return None, 0.0
+    sims = gallery_vecs @ vec
+    i = int(sims.argmax())
+    return int(gallery_uid[i]), float(sims[i])
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global engine
+    init_db()
+    reload_gallery()
+    engine = FaceEngine()
+    engine.detector.detect(np.zeros((480, 640, 3), np.uint8))   # warm-up
+    yield
+
+
+app = FastAPI(title="Face Attendance Prototype", lifespan=lifespan)
+
+
+def decode(upload_bytes: bytes) -> np.ndarray:
+    img = cv2.imdecode(np.frombuffer(upload_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise HTTPException(400, "Không đọc được ảnh")
+    return img
+
+
+def bbox_json(face) -> list[float]:
+    return [round(float(v), 1) for v in face.bbox]
+
+
+def analyze(img: np.ndarray):
+    """detect -> quality gate -> liveness. Returns (face, n_faces, liveness, error_status)."""
+    face, n = engine.largest_face(img)
+    if face is None:
+        return None, 0, 0.0, "no_face"
+    if face.score < MIN_DET_SCORE or face.size < MIN_FACE_SIZE:
+        return face, n, 0.0, "too_small"
+    live = engine.liveness.score(img, face)
+    if live < LIVENESS_THRESHOLD:
+        return face, n, live, "spoof"
+    return face, n, live, None
+
+
+# ------------------------------------------------------------------ API
+@app.get("/api/health")
+def health():
+    return {"ok": True, "users": len(user_names), "samples": int(gallery_vecs.shape[0]),
+            "match_threshold": MATCH_THRESHOLD, "liveness_threshold": LIVENESS_THRESHOLD}
+
+
+@app.post("/api/enroll")
+def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile] = File(...)):
+    """Register a person from several frames. Frames failing quality/liveness are skipped."""
+    code, name = code.strip(), name.strip()
+    if not code or not name:
+        raise HTTPException(400, "Thiếu mã hoặc tên")
+    results, vecs = [], []
+    for f in files:
+        img = decode(f.file.read())
+        face, n, live, err = analyze(img)
+        r = {"filename": f.filename, "faces": n, "liveness": round(live, 3)}
+        if err is None and n > 1:
+            err = "multiple_faces"
+        if err:
+            r.update(accepted=False, reason=err)
+        else:
+            vecs.append(engine.recognizer.embed(img, face.kps))
+            r.update(accepted=True, bbox=bbox_json(face))
+        results.append(r)
+    if len(vecs) < 3:
+        return {"ok": False, "message": f"Chỉ có {len(vecs)} ảnh hợp lệ, cần tối thiểu 3 ảnh.",
+                "frames": results}
+
+    # reject if the face already belongs to someone else
+    mean = np.mean(vecs, 0)
+    mean /= np.linalg.norm(mean)
+    uid, sim = match(mean)
+    with db_lock:
+        existing = db.execute("SELECT id FROM users WHERE code=?", (code,)).fetchone()
+        if uid is not None and sim >= DUP_THRESHOLD and (existing is None or existing[0] != uid):
+            c, n_ = user_names[uid]
+            return {"ok": False, "frames": results,
+                    "message": f"Khuôn mặt này đã được đăng ký cho {n_} ({c}), similarity {sim:.2f}."}
+        if existing:
+            user_id = existing[0]
+            db.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
+        else:
+            cur = db.execute("INSERT INTO users(code,name,created_at) VALUES(?,?,?)",
+                             (code, name, datetime.now().isoformat(timespec="seconds")))
+            user_id = cur.lastrowid
+        db.executemany("INSERT INTO embeddings(user_id,vec) VALUES(?,?)",
+                       [(user_id, v.tobytes()) for v in vecs])
+        db.commit()
+        reload_gallery()
+    return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
+            "message": f"Đã đăng ký {name} ({code}) với {len(vecs)} ảnh."}
+
+
+@app.post("/api/attendance")
+def attendance(file: UploadFile = File(...)):
+    t0 = time.perf_counter()
+    img = decode(file.file.read())
+    face, n, live, err = analyze(img)
+    out = {"status": err or "", "faces": n, "liveness": round(live, 3),
+           "bbox": bbox_json(face) if face is not None else None,
+           "img_w": img.shape[1], "img_h": img.shape[0]}
+    if err:
+        out["ms"] = round((time.perf_counter() - t0) * 1000)
+        return out
+
+    vec = engine.recognizer.embed(img, face.kps)
+    uid, sim = match(vec)
+    out["similarity"] = round(sim, 3)
+    if uid is None or sim < MATCH_THRESHOLD:
+        out["status"] = "unknown"
+    else:
+        code, name = user_names[uid]
+        out.update(user_id=uid, code=code, name=name)
+        now = datetime.now()
+        with db_lock:
+            last = db.execute("SELECT ts FROM logs WHERE user_id=? ORDER BY id DESC LIMIT 1",
+                              (uid,)).fetchone()
+            if last and (now - datetime.fromisoformat(last[0])).total_seconds() < COOLDOWN_SEC:
+                out["status"] = "already"
+                out["last_ts"] = last[0]
+            else:
+                db.execute("INSERT INTO logs(user_id,ts,similarity,liveness) VALUES(?,?,?,?)",
+                           (uid, now.isoformat(timespec="seconds"), sim, live))
+                db.commit()
+                out["status"] = "ok"
+                out["ts"] = now.isoformat(timespec="seconds")
+    out["ms"] = round((time.perf_counter() - t0) * 1000)
+    return out
+
+
+@app.get("/api/users")
+def users():
+    with db_lock:
+        rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id)
+                             FROM users u LEFT JOIN embeddings e ON e.user_id=u.id
+                             GROUP BY u.id ORDER BY u.id""").fetchall()
+    return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4]} for r in rows]
+
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int):
+    with db_lock:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("DELETE FROM users WHERE id=?", (user_id,))
+        db.commit()
+        reload_gallery()
+    return {"ok": True}
+
+
+@app.get("/api/logs")
+def logs(limit: int = 100):
+    with db_lock:
+        rows = db.execute("""SELECT l.id,u.code,u.name,l.ts,l.similarity,l.liveness
+                             FROM logs l JOIN users u ON u.id=l.user_id
+                             ORDER BY l.id DESC LIMIT ?""", (limit,)).fetchall()
+    return [{"id": r[0], "code": r[1], "name": r[2], "ts": r[3],
+             "similarity": round(r[4], 3), "liveness": round(r[5], 3)} for r in rows]
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(CLIENT_DIR, "index.html"))
+
+
+app.mount("/static", StaticFiles(directory=CLIENT_DIR), name="static")

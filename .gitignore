@@ -1,0 +1,7 @@
+# model weights (~186 MB): fetch with ./download_models.sh
+models/*.onnx
+models/*.zip
+# runtime data (contains biometric embeddings)
+*.db
+__pycache__/
+*.pyc

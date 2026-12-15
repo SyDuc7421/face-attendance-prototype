@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Điểm danh khuôn mặt - Prototype</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2430; --mute:#6b7683; --line:#e3e6ea;
+          --ok:#14833b; --warn:#b26a00; --bad:#c62828; --accent:#2457d6; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  header .srv { margin-left:auto; color:var(--mute); font-size:13px; }
+  nav { display:flex; gap:4px; }
+  nav button { border:0; background:none; padding:8px 14px; border-radius:6px; font:inherit; cursor:pointer; color:var(--mute); }
+  nav button.on { background:#e8eefc; color:var(--accent); font-weight:600; }
+  main { max-width:1000px; margin:20px auto; padding:0 16px; }
+  .tab { display:none; } .tab.on { display:block; }
+  .row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:16px; }
+  @media (max-width:760px){ .row{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { margin:0 0 12px; font-size:15px; }
+  .cam { position:relative; background:#111; border-radius:8px; overflow:hidden; aspect-ratio:4/3; }
+  .cam video, .cam canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  .cam .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9aa3ad; text-align:center; padding:20px; }
+  .btns { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  button.b { border:1px solid var(--line); background:var(--card); padding:8px 14px; border-radius:6px; font:inherit; cursor:pointer; }
+  button.b.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.b:disabled { opacity:.5; cursor:not-allowed; }
+  .status { border-radius:8px; padding:14px; min-height:96px; background:#f0f2f5; }
+  .status .big { font-size:20px; font-weight:700; }
+  .status.ok { background:#e6f4ea; color:var(--ok); } .status.already { background:#e8eefc; color:var(--accent); }
+  .status.spoof, .status.unknown { background:#fdecea; color:var(--bad); }
+  .status.no_face, .status.too_small { background:#fff4e0; color:var(--warn); }
+  .kv { font-size:13px; color:var(--mute); margin-top:6px; }
+  .kv b { color:var(--ink); font-weight:600; }
+  ul.feed { list-style:none; padding:0; margin:12px 0 0; max-height:220px; overflow:auto; font-size:13px; }
+  ul.feed li { padding:6px 0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; }
+  label { display:block; font-size:13px; color:var(--mute); margin:10px 0 4px; }
+  input[type=text] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .thumbs { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .thumbs div { position:relative; width:72px; height:54px; border-radius:4px; overflow:hidden; border:2px solid var(--line); }
+  .thumbs div.good { border-color:var(--ok); } .thumbs div.bad { border-color:var(--bad); }
+  .thumbs img { width:100%; height:100%; object-fit:cover; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:600; font-size:13px; }
+  .msg { margin-top:10px; font-size:14px; } .msg.ok{color:var(--ok);} .msg.err{color:var(--bad);}
+  .hint { font-size:13px; color:var(--mute); margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Điểm danh khuôn mặt</h1>
+  <nav>
+    <button data-tab="att" class="on">Điểm danh</button>
+    <button data-tab="enr">Đăng ký</button>
+    <button data-tab="data">Danh sách &amp; nhật ký</button>
+  </nav>
+  <span class="srv" id="srv">đang kết nối server…</span>
+</header>
+
+<main>
+<!-- ================= ĐIỂM DANH ================= -->
+<section class="tab on" id="tab-att">
+  <div class="row">
+    <div class="card">
+      <h2>Camera</h2>
+      <div class="cam">
+        <video id="attVideo" playsinline muted></video>
+        <canvas id="attOverlay"></canvas>
+        <div class="ph" id="attPh">Bấm "Bắt đầu điểm danh" để mở camera</div>
+      </div>
+      <div class="btns">
+        <button class="b pri" id="attStart">Bắt đầu điểm danh</button>
+        <button class="b" id="attStop" disabled>Dừng</button>
+        <label class="b" style="margin:0;cursor:pointer">Thử bằng ảnh…
+          <input type="file" id="attFile" accept="image/*" hidden></label>
+      </div>
+      <div class="hint">Mỗi ~0,5 giây client gửi 1 khung hình (JPEG) lên server; server trả về vị trí mặt, liveness và danh tính.</div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Kết quả</h2>
+        <div class="status" id="attStatus"><div class="big">Chưa bắt đầu</div></div>
+        <ul class="feed" id="attFeed"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ĐĂNG KÝ ================= -->
+<section class="tab" id="tab-enr">
+  <div class="row">
+    <div class="card">
+      <h2>Thu thập khuôn mặt</h2>
+      <div class="cam">
+        <video id="enrVideo" playsinline muted></video>
+        <div class="ph" id="enrPh">Bấm "Mở camera"</div>
+      </div>
+      <div class="btns">
+        <button class="b" id="enrOpen">Mở camera</button>
+        <button class="b pri" id="enrCapture" disabled>Chụp 8 ảnh tự động</button>
+        <label class="b" style="margin:0;cursor:pointer">Hoặc chọn ảnh…
+          <input type="file" id="enrFiles" accept="image/*" multiple hidden></label>
+      </div>
+      <div class="hint" id="enrGuide">Khi chụp: nhìn thẳng, rồi xoay nhẹ đầu trái/phải, ngẩng/cúi một chút. Chỉ một người trong khung hình.</div>
+      <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div class="card">
+      <h2>Thông tin</h2>
+      <label>Mã (MSSV / mã nhân viên)</label><input type="text" id="enrCode" placeholder="VD: SV001">
+      <label>Họ tên</label><input type="text" id="enrName" placeholder="VD: Nguyễn Văn A">
+      <div class="btns"><button class="b pri" id="enrSubmit" disabled>Đăng ký</button>
+        <button class="b" id="enrClear">Xoá ảnh</button></div>
+      <div class="msg" id="enrMsg"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DỮ LIỆU ================= -->
+<section class="tab" id="tab-data">
+  <div class="card" style="margin-bottom:16px">
+    <h2>Người đã đăng ký</h2>
+    <table><thead><tr><th>Mã</th><th>Họ tên</th><th>Số mẫu</th><th>Ngày đăng ký</th><th></th></tr></thead><tbody id="usersBody"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Nhật ký điểm danh <button class="b" id="logsRefresh" style="float:right;padding:2px 10px">Làm mới</button></h2>
+    <table><thead><tr><th>Thời gian</th><th>Mã</th><th>Họ tên</th><th>Similarity</th><th>Liveness</th></tr></thead><tbody id="logsBody"></tbody></table>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const API = "";   // same origin; set e.g. "http://server:8000" if hosted separately
+const MSG = {
+  ok: "Điểm danh thành công", already: "Đã điểm danh trước đó", unknown: "Không nhận ra khuôn mặt",
+  spoof: "Nghi giả mạo (ảnh/màn hình)", no_face: "Không thấy khuôn mặt", too_small: "Mặt quá nhỏ / mờ, hãy lại gần",
+};
+
+// ---------- tabs ----------
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
+  if (b.dataset.tab !== "att") stopAtt();
+  if (b.dataset.tab === "data") loadData();
+});
+
+// ---------- helpers ----------
+async function openCam(video, ph) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    ph.textContent = "Trình duyệt chặn camera: cần mở bằng https hoặc http://localhost"; ph.style.display = "flex"; return false;
+  }
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: "user" }, audio: false });
+    await video.play(); ph.style.display = "none"; return true;
+  } catch (e) { ph.textContent = "Không mở được camera: " + e.message; ph.style.display = "flex"; return false; }
+}
+function closeCam(video, ph, text) {
+  if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+  video.srcObject = null; ph.textContent = text; ph.style.display = "flex";
+}
+function grab(source, maxW = 800, q = 0.85) {   // video/img -> JPEG blob (not mirrored)
+  const w0 = source.videoWidth || source.naturalWidth, h0 = source.videoHeight || source.naturalHeight;
+  const s = Math.min(1, maxW / w0), c = document.createElement("canvas");
+  c.width = Math.round(w0 * s); c.height = Math.round(h0 * s);
+  c.getContext("2d").drawImage(source, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, "image/jpeg", q));
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fileToImg = f => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = URL.createObjectURL(f); });
+
+// ---------- attendance ----------
+let attRunning = false;
+const attVideo = $("attVideo"), attOverlay = $("attOverlay");
+
+function drawBox(data) {
+  const w = data.img_w, h = data.img_h;
+  attOverlay.width = w; attOverlay.height = h;
+  const g = attOverlay.getContext("2d"); g.clearRect(0, 0, w, h);
+  if (!data.bbox) return;
+  const color = { ok: "#1fb356", already: "#4d7cf0", unknown: "#e53935", spoof: "#e53935", too_small: "#f0a020" }[data.status] || "#fff";
+  const [x1, y1, x2, y2] = data.bbox;
+  g.lineWidth = Math.max(3, w / 220); g.strokeStyle = color; g.strokeRect(x1, y1, x2 - x1, y2 - y1);
+}
+
+function showResult(d) {
+  const st = $("attStatus"); st.className = "status " + d.status;
+  let title = MSG[d.status] || d.status, extra = "";
+  if (d.name) title = (d.status === "ok" ? "✓ " : "") + d.name;
+  const kv = [];
+  if (d.code) kv.push(`Mã: <b>${d.code}</b>`);
+  if (d.status === "ok" || d.status === "already") kv.push(d.status === "ok" ? MSG.ok : `${MSG.already} lúc <b>${(d.last_ts||"").replace("T"," ")}</b>`);
+  if (d.similarity != null) kv.push(`Similarity <b>${d.similarity}</b>`);
+  if (d.liveness) kv.push(`Liveness <b>${d.liveness}</b>`);
+  kv.push(`Xử lý server <b>${d.ms} ms</b>`);
+  st.innerHTML = `<div class="big">${title}</div><div class="kv">${kv.join(" · ")}</div>`;
+  if (d.status === "ok") {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${d.name} (${d.code})</span><span>${d.ts.slice(11)}</span>`;
+    $("attFeed").prepend(li);
+  }
+}
+
+async function sendFrame(blob) {
+  const fd = new FormData(); fd.append("file", blob, "frame.jpg");
+  const r = await fetch(API + "/api/attendance", { method: "POST", body: fd });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function loop() {
+  while (attRunning) {
+    const t0 = performance.now();
+    try {
+      const d = await sendFrame(await grab(attVideo, 640, 0.8));
+      if (!attRunning) break;
+      drawBox(d); showResult(d);
+      const hold = (d.status === "ok" || d.status === "already") ? 2500 : 0;   // keep success visible
+      await sleep(Math.max(150, 500 - (performance.now() - t0)) + hold);
+    } catch (e) { $("attStatus").className = "status spoof"; $("attStatus").innerHTML = `<div class="big">Lỗi kết nối server</div><div class="kv">${e.message}</div>`; await sleep(2000); }
+  }
+}
+async function startAtt() {
+  if (attRunning) return;
+  if (!await openCam(attVideo, $("attPh"))) return;
+  attRunning = true; $("attStart").disabled = true; $("attStop").disabled = false; loop();
+}
+function stopAtt() {
+  attRunning = false; $("attStart").disabled = false; $("attStop").disabled = true;
+  closeCam(attVideo, $("attPh"), 'Bấm "Bắt đầu điểm danh" để mở camera');
+  attOverlay.getContext("2d").clearRect(0, 0, attOverlay.width, attOverlay.height);
+}
+$("attStart").onclick = startAtt; $("attStop").onclick = stopAtt;
+$("attFile").onchange = async e => {      // test with a still image (e.g. printed photo / phone screen)
+  const f = e.target.files[0]; if (!f) return;
+  const img = await fileToImg(f); const d = await sendFrame(await grab(img, 1280));
+  drawBox(d); showResult(d); e.target.value = "";
+};
+
+// ---------- enrollment ----------
+const enrVideo = $("enrVideo"); let shots = [];   // [{blob, url, ok}]
+function renderThumbs(frames) {
+  $("thumbs").innerHTML = shots.map((s, i) => {
+    const fr = frames && frames[i]; const cls = fr ? (fr.accepted ? "good" : "bad") : "";
+    return `<div class="${cls}" title="${fr && !fr.accepted ? fr.reason : ""}"><img src="${s.url}"></div>`;
+  }).join("");
+  $("enrSubmit").disabled = shots.length < 3;
+}
+$("enrOpen").onclick = async () => { if (await openCam(enrVideo, $("enrPh"))) $("enrCapture").disabled = false; };
+$("enrCapture").onclick = async () => {
+  $("enrCapture").disabled = true; $("enrMsg").textContent = "";
+  const hints = ["Nhìn thẳng", "Nhìn thẳng", "Xoay nhẹ sang trái", "Xoay nhẹ sang trái", "Xoay nhẹ sang phải", "Xoay nhẹ sang phải", "Ngẩng nhẹ", "Cúi nhẹ"];
+  for (let i = 0; i < 8; i++) {
+    $("enrGuide").textContent = `(${i + 1}/8) ${hints[i]}…`; await sleep(900);
+    const blob = await grab(enrVideo, 800, 0.9); shots.push({ blob, url: URL.createObjectURL(blob) }); renderThumbs();
+  }
+  $("enrGuide").textContent = "Xong. Nhập mã + tên rồi bấm Đăng ký."; $("enrCapture").disabled = false;
+};
+$("enrFiles").onchange = e => {
+  for (const f of e.target.files) shots.push({ blob: f, url: URL.createObjectURL(f) });
+  renderThumbs(); e.target.value = "";
+};
+$("enrClear").onclick = () => { shots = []; renderThumbs(); $("enrMsg").textContent = ""; };
+$("enrSubmit").onclick = async () => {
+  const code = $("enrCode").value.trim(), name = $("enrName").value.trim(), m = $("enrMsg");
+  if (!code || !name) { m.className = "msg err"; m.textContent = "Nhập mã và họ tên."; return; }
+  const fd = new FormData(); fd.append("code", code); fd.append("name", name);
+  shots.forEach((s, i) => fd.append("files", s.blob, `shot${i}.jpg`));
+  $("enrSubmit").disabled = true; m.className = "msg"; m.textContent = "Đang gửi lên server…";
+  try {
+    const r = await fetch(API + "/api/enroll", { method: "POST", body: fd });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json(); renderThumbs(d.frames);
+    const rej = d.frames.filter(f => !f.accepted).map(f => f.reason);
+    m.className = "msg " + (d.ok ? "ok" : "err");
+    m.textContent = d.message + (rej.length ? ` (bỏ qua ${rej.length} ảnh: ${[...new Set(rej)].join(", ")})` : "");
+    if (d.ok) { $("enrCode").value = ""; $("enrName").value = ""; }
+  } catch (e) { m.className = "msg err"; m.textContent = "Lỗi: " + e.message; }
+  $("enrSubmit").disabled = false;
+};
+
+// ---------- data ----------
+async function loadData() {
+  const [u, l] = await Promise.all([fetch(API + "/api/users").then(r => r.json()), fetch(API + "/api/logs").then(r => r.json())]);
+  $("usersBody").innerHTML = u.map(x => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.samples}</td><td>${x.created_at.replace("T"," ")}</td>
+    <td><button class="b" data-del="${x.id}">Xoá</button></td></tr>`).join("") || `<tr><td colspan=5 class="hint">Chưa có ai.</td></tr>`;
+  $("logsBody").innerHTML = l.map(x => `<tr><td>${x.ts.replace("T"," ")}</td><td>${x.code}</td><td>${x.name}</td><td>${x.similarity}</td><td>${x.liveness}</td></tr>`).join("")
+    || `<tr><td colspan=5 class="hint">Chưa có lượt điểm danh.</td></tr>`;
+}
+$("usersBody").onclick = async e => {
+  const id = e.target.dataset.del; if (!id || !confirm("Xoá người này và toàn bộ nhật ký?")) return;
+  await fetch(API + "/api/users/" + id, { method: "DELETE" }); loadData();
+};
+$("logsRefresh").onclick = loadData;
+
+fetch(API + "/api/health").then(r => r.json()).then(h => {
+  $("srv").textContent = `server OK · ${h.users} người · ngưỡng match ${h.match_threshold} · liveness ${h.liveness_threshold}`;
+}).catch(() => $("srv").textContent = "không kết nối được server");
+</script>
+</body>
+</html>
