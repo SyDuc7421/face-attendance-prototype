@@ -122,6 +122,27 @@ def health():
             "match_threshold": MATCH_THRESHOLD, "liveness_threshold": LIVENESS_THRESHOLD}
 
 
+@app.post("/api/pose")
+def pose(file: UploadFile = File(...)):
+    """Cheap per-frame head-pose probe for guided enrollment (detector only, no liveness/embedding).
+    yaw > 0: head turned to the person's own left. pitch = nose position between eyes and mouth
+    (0..1; smaller = looking up, larger = looking down); the client calibrates it on the frontal shot."""
+    img = decode(file.file.read())
+    face, n = engine.largest_face(img)
+    if face is None:
+        return {"faces": 0}
+    h, w = img.shape[:2]
+    le, re, nose, lm, rm = face.kps
+    eye_mid, mouth_mid = (le + re) / 2, (lm + rm) / 2
+    eye_dist = max(float(np.linalg.norm(re - le)), 1e-6)
+    drop = max(float(mouth_mid[1] - eye_mid[1]), 1e-6)
+    return {"faces": n, "score": round(face.score, 3), "size": round(face.size / min(w, h), 3),
+            "cx": round(float((face.bbox[0] + face.bbox[2]) / 2 / w), 3),
+            "cy": round(float((face.bbox[1] + face.bbox[3]) / 2 / h), 3),
+            "yaw": round(float((nose[0] - eye_mid[0]) / eye_dist), 3),
+            "pitch": round(float((nose[1] - eye_mid[1]) / drop), 3)}
+
+
 @app.post("/api/enroll")
 def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile] = File(...)):
     """Register a person from several frames. Frames failing quality/liveness are skipped."""
