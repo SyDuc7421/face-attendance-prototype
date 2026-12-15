@@ -23,7 +23,8 @@ ARCFACE_DST = np.array(
 def _session(name: str) -> ort.InferenceSession:
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = int(os.environ.get("ORT_THREADS", "4"))
-    providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
+    # Preference order: CUDA (NVIDIA) -> CoreML (Apple Silicon / macOS) -> CPU.
+    providers = [p for p in ("CUDAExecutionProvider", "CoreMLExecutionProvider", "CPUExecutionProvider")
                  if p in ort.get_available_providers()]
     return ort.InferenceSession(os.path.join(MODEL_DIR, name), opts, providers=providers)
 
