@@ -177,11 +177,31 @@
   .avatar { width:34px; height:34px; border-radius:9px; flex:none; display:grid; place-items:center; font-size:12.5px; font-weight:700; color:#fff; letter-spacing:.02em; }
 
   /* ---------- enroll ---------- */
-  .oval { position:absolute; left:50%; top:46%; width:42%; aspect-ratio:3/4; transform:translate(-50%,-50%); border:3px dashed rgba(255,255,255,.55); border-radius:50%; z-index:2; pointer-events:none; display:none; }
-  .stage.on .oval { display:block; }
-  .stage.capturing .oval { border-style:solid; border-color:#7ee2a0; }
-  .cue { position:absolute; left:0; right:0; bottom:0; z-index:3; padding:32px 16px 22px; text-align:center; font-size:20px; font-weight:600; font-stretch:90%; display:none;
-         background:linear-gradient(transparent, rgba(5,8,12,.82)); }
+  /* Scan ring: dimmed surround, 60 ticks (one sector per pose) that fill green as the head nears the target, a sweep arc while waiting, a crosshair that follows the nose */
+  #p-enr .grid { grid-template-columns:minmax(0,2.1fr) minmax(300px,1fr); }
+  @media (max-width:920px) { #p-enr .grid { grid-template-columns:minmax(0,1fr); } }
+  .ring { position:absolute; inset:0; width:100%; height:100%; z-index:2; pointer-events:none; display:none; }
+  .stage.on .ring { display:block; }
+  .ring .dim { fill:rgba(3,6,10,.7); }
+  .ring .face { fill:none; stroke:rgba(255,255,255,.55); stroke-width:1.5; transition:stroke .3s; }
+  .ring .glow { fill:none; stroke:rgba(255,255,255,.14); stroke-width:7; }
+  .ring .tick { stroke:rgba(255,255,255,.3); stroke-width:2.6; stroke-linecap:round; transition:stroke .16s, filter .16s; }
+  .ring .tick.major { stroke:rgba(255,255,255,.46); }
+  .ring .tick.on { stroke:#74f0a7; filter:drop-shadow(0 0 3px rgba(116,240,167,.75)); }
+  .ring .sweep { fill:none; stroke:#fff; stroke-opacity:.85; stroke-width:2; stroke-linecap:round; stroke-dasharray:70 600; opacity:0; transform-origin:200px 136px; }
+  .stage.capturing .ring .sweep { opacity:1; animation:sweep 2.6s linear infinite; }
+  @keyframes sweep { to { transform:rotate(360deg); } }
+  .ring .cross { stroke:url(#crossFade); stroke-width:1.5; opacity:0; transition:opacity .25s, transform .12s linear; }
+  .stage.capturing .ring .cross { opacity:1; }
+  .ring .hint { opacity:0; fill:none; stroke:#fff; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; transition:opacity .2s; filter:drop-shadow(0 1px 4px rgba(0,0,0,.6)); }
+  .ring .hint.show { opacity:1; animation:nudge 1s ease-in-out infinite; }
+  .ring .hint.l.show { --d:-1; } .ring .hint.r.show { --d:1; } .ring .hint.u.show { --dy:-1; } .ring .hint.d.show { --dy:1; }
+  @keyframes nudge { 50% { transform:translate(calc(var(--d,0) * 6px), calc(var(--dy,0) * 6px)); opacity:.4; } }
+  .ring.done .tick { stroke:#74f0a7; animation:ringdone .6s ease-out; }
+  .ring.done .face { stroke:#74f0a7; }
+  @keyframes ringdone { 50% { stroke-width:5; } }
+  .cue { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); z-index:3; max-width:calc(100% - 28px); padding:8px 18px; border-radius:999px; text-align:center; font-size:16px; font-weight:600; font-stretch:90%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:none;
+         background:rgba(6,10,15,.72); backdrop-filter:blur(8px); color:#fff; }
   .stage.capturing .cue { display:block; }
   .flash { position:absolute; inset:0; background:#fff; opacity:0; z-index:4; pointer-events:none; }
   .flash.go { animation:flash .28s ease-out; }
@@ -313,7 +333,22 @@
       <div class="stage" id="enrStage">
         <video id="enrVideo" playsinline muted class="mirror"></video>
         <i class="vf"></i>
-        <div class="oval"></div>
+        <svg class="ring" id="ring" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <clipPath id="faceClip"><circle cx="200" cy="136" r="104"/></clipPath>
+            <linearGradient id="crossFade" gradientUnits="userSpaceOnUse" x1="96" y1="0" x2="304" y2="0"><stop offset="0" stop-color="#9fd4ff" stop-opacity="0"/><stop offset=".5" stop-color="#9fd4ff" stop-opacity=".9"/><stop offset="1" stop-color="#9fd4ff" stop-opacity="0"/></linearGradient>
+          </defs>
+          <path class="dim" fill-rule="evenodd" d="M0 0H400V300H0Z M304 136A104 104 0 1 0 96 136A104 104 0 1 0 304 136Z"/>
+          <circle class="glow" cx="200" cy="136" r="104"/>
+          <circle class="face" cx="200" cy="136" r="104"/>
+          <circle class="sweep" cx="200" cy="136" r="109"/>
+          <g id="ringTicks"></g>
+          <g clip-path="url(#faceClip)"><line class="cross cross-v" id="crossV" x1="200" y1="32" x2="200" y2="240"/><line class="cross cross-h" id="crossH" x1="96" y1="136" x2="304" y2="136"/></g>
+          <path class="hint l" id="hintL" d="M50 128 L42 136 L50 144"/>
+          <path class="hint r" id="hintR" d="M350 128 L358 136 L350 144"/>
+          <path class="hint u" id="hintU" d="M192 70 L200 62 L208 70"/>
+          <path class="hint d" id="hintD" d="M192 202 L200 210 L208 202"/>
+        </svg>
         <span class="live-tag"><i></i>Trực tiếp</span>
         <div class="cue" id="enrCue" aria-live="polite"></div>
         <div class="flash" id="flash"></div>
@@ -576,24 +611,75 @@ function renderShots() {
 }
 $("shots").onclick = e => { const i = e.target.dataset.i; if (i != null) { shots.splice(+i, 1); renderShots(); } };
 let capToken = 0;   // bumped to cancel a running capture loop
-function closeEnrCam() { capToken++; closeCam(enrVid); enrStage.classList.remove("on", "capturing"); $("enrIdle").hidden = false; $("enrCapture").disabled = true; }
+function closeEnrCam() { capToken++; closeCam(enrVid); enrStage.classList.remove("on", "capturing"); ringReset(); $("enrIdle").hidden = false; $("enrCapture").disabled = true; }
 function note(msg, kind) { const n = $("enrMsg"); n.className = "note " + (kind || ""); n.textContent = msg; }
 
 $("enrOpen").onclick = async () => {
   try { await openCam(enrVid); $("enrIdle").hidden = true; enrStage.classList.add("on"); $("enrCapture").disabled = false; }
   catch (e) { $("enrIdleTxt").textContent = "Không mở được camera: " + e.message; $("enrIdle").hidden = false; }
 };
+/* guided capture: each step waits until the head pose matches, holds it briefly, then shoots */
+const YAW_FRONT = 0.12, YAW_TURN = 0.22, PITCH_DELTA = 0.09, HOLD_OK = 3, MIN_SIZE = 0.15;
+const STEPS = [
+  { cue: "Nhìn thẳng vào camera", hint: "", near: p => 1 - cl(Math.hypot(p.yaw / (2 * YAW_FRONT), (p.pitch - base.pitch) / (2 * PITCH_DELTA))), ok: p => Math.abs(p.yaw) < YAW_FRONT && Math.abs(p.pitch - base.pitch) < PITCH_DELTA * .6 },
+  { cue: "Xoay mặt sang trái", hint: "L", near: p => cl(p.yaw / YAW_TURN), ok: p => p.yaw > YAW_TURN && p.yaw < 0.6 },
+  { cue: "Xoay mặt sang phải", hint: "R", near: p => cl(-p.yaw / YAW_TURN), ok: p => p.yaw < -YAW_TURN && p.yaw > -0.6 },
+  { cue: "Ngẩng nhẹ lên", hint: "U", near: p => cl((base.pitch - p.pitch) / PITCH_DELTA), ok: p => Math.abs(p.yaw) < YAW_TURN && p.pitch < base.pitch - PITCH_DELTA },
+  { cue: "Cúi nhẹ xuống", hint: "D", near: p => cl((p.pitch - base.pitch) / PITCH_DELTA), ok: p => Math.abs(p.yaw) < YAW_TURN && p.pitch > base.pitch + PITCH_DELTA },
+  { cue: "Nhìn thẳng lần nữa", hint: "", near: p => 1 - cl(Math.hypot(p.yaw / (2 * YAW_FRONT), (p.pitch - base.pitch) / (2 * PITCH_DELTA))), ok: p => Math.abs(p.yaw) < YAW_FRONT && Math.abs(p.pitch - base.pitch) < PITCH_DELTA * .6 },
+];
+let base = { pitch: 0.55 };
+const cl = x => Math.max(0, Math.min(1, x));
+/* ring: 60 ticks from 12 o'clock clockwise; each pose owns an equal sector and fills as the head nears the target */
+const NT = 60, PER = NT / STEPS.length, RING_CX = 200, RING_CY = 136;
+$("ringTicks").innerHTML = Array.from({ length: NT }, (_, k) => {
+  const a = (k / NT) * 2 * Math.PI - Math.PI / 2, c = Math.cos(a), sn = Math.sin(a), major = k % PER === 0, r1 = 115, r2 = major ? 134 : 128;
+  return `<line class="tick${major ? " major" : ""}" x1="${(RING_CX + r1 * c).toFixed(1)}" y1="${(RING_CY + r1 * sn).toFixed(1)}" x2="${(RING_CX + r2 * c).toFixed(1)}" y2="${(RING_CY + r2 * sn).toFixed(1)}"/>`;
+}).join("");
+const tickEls = [...document.querySelectorAll("#ringTicks .tick")];
+function fillSector(i, frac) { tickEls.forEach((t, k) => { if (k >= i * PER && k < (i + 1) * PER) t.classList.toggle("on", k - i * PER < Math.round(frac * PER)); }); }
+function ringReset() { tickEls.forEach(t => t.classList.remove("on")); $("ring").classList.remove("done"); ringHint(""); }
+function ringHint(d) { for (const k of "LRUD") $("hint" + k).classList.toggle("show", k === d); }
+function ringPose(p) {   // crosshair follows the nose (preview is mirrored, so yaw>0 moves it left)
+  $("crossV").style.transform = `translateX(${Math.max(-1, Math.min(1, -p.yaw * 2.2)) * 80}px)`;
+  $("crossH").style.transform = `translateY(${(Math.max(-1, Math.min(1, (p.pitch - base.pitch) * 3))) * 56}px)`;
+}
+
+$("segs").innerHTML = STEPS.map(() => "<i></i>").join("");
+$("enrCapture").textContent = `Chụp tự động ${STEPS.length} tư thế`;
+async function poseOf(token) {
+  try {
+    const fd = new FormData(); fd.append("file", await grab(enrVid, 480, 0.7), "p.jpg");
+    const r = await fetch(API + "/api/pose", { method: "POST", body: fd });
+    return token === capToken && r.ok ? await r.json() : null;
+  } catch { return null; }
+}
 $("enrCapture").onclick = async () => {
   resetIfDone(); $("enrCapture").disabled = true; enrStage.classList.add("capturing"); const token = ++capToken;
-  const cues = ["Nhìn thẳng", "Nhìn thẳng", "Xoay nhẹ sang trái", "Xoay nhẹ sang trái", "Xoay nhẹ sang phải", "Xoay nhẹ sang phải", "Ngẩng nhẹ", "Cúi nhẹ"];
-  const segs = [...document.querySelectorAll("#segs i")]; segs.forEach(s => s.classList.remove("done"));
-  for (let i = 0; i < 8; i++) {
-    $("enrCue").textContent = `${i + 1}/8 · ${cues[i]}`; await sleep(950);
-    if (token !== capToken) return;   // camera closed or tab left meanwhile
+  const segs = [...document.querySelectorAll("#segs i")]; segs.forEach(s => s.classList.remove("done")); ringReset();
+  for (let i = 0; i < STEPS.length; i++) {
+    let hold = 0; ringHint(STEPS[i].hint); fillSector(i, 0);
+    $("enrCue").textContent = `${i + 1}/${STEPS.length} · ${STEPS[i].cue}`;
+    while (hold < HOLD_OK) {
+      await sleep(250); if (token !== capToken) return;
+      const p = await poseOf(token); if (token !== capToken) return;
+      if (!p || p.faces === 0) { hold = 0; fillSector(i, 0); $("enrCue").textContent = `${i + 1}/${STEPS.length} · Chưa thấy mặt, hãy vào khung hình`; continue; }
+      if (p.faces > 1) { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · Chỉ một người trong khung hình`; continue; }
+      if (p.size < MIN_SIZE) { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · Lại gần camera hơn (cỡ ${p.size.toFixed(2)})`; continue; }
+      const dbg = ` (yaw ${p.yaw.toFixed(2)} · pitch ${p.pitch.toFixed(2)} · cỡ ${p.size.toFixed(2)})`; console.debug("pose", p, "base", base.pitch);
+      if (i === 0 && Math.abs(p.yaw) < YAW_FRONT) base.pitch = p.pitch;   // calibrate "level" pitch on the first frontal frame
+      ringPose(p); const okNow = STEPS[i].ok(p);
+      fillSector(i, okNow ? .6 + .4 * Math.min(1, (hold + 1) / HOLD_OK) : .6 * STEPS[i].near(p));
+      if (okNow) { hold++; $("enrCue").textContent = `${i + 1}/${STEPS.length} · ${STEPS[i].cue} · giữ yên…${dbg}`; }
+      else { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · ${STEPS[i].cue}${dbg}`; }
+    }
+    fillSector(i, 1); ringHint("");
     const blob = await grab(enrVid, 800, 0.9); if (!blob || token !== capToken) return;
     shots.push({ blob, url: URL.createObjectURL(blob) }); renderShots();
     segs[i].classList.add("done"); $("flash").classList.remove("go"); void $("flash").offsetWidth; $("flash").classList.add("go");
+    await sleep(350);
   }
+  $("ring").classList.add("done"); await sleep(700); if (token !== capToken) return;
   enrStage.classList.remove("capturing"); $("enrCapture").disabled = false;
   note("Đã chụp xong. Nhập mã và họ tên rồi bấm Đăng ký.");
 };
