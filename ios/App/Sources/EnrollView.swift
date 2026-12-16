@@ -34,7 +34,7 @@ struct EnrollView: View {
         do {
             try await camera.start()
             for await frame in camera.frames() {
-                let pipeline = model.pipeline
+                let pipeline = await model.pipeline.value
                 let found = try await Task.detached { try pipeline.analyze(BGRImage(cgImage: frame)) }.value
                 if Task.isCancelled { return }
                 if found.faces > 1 { show("Only one person in the frame"); continue }

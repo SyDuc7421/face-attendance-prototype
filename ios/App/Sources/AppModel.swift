@@ -18,7 +18,14 @@ final class AppModel: ObservableObject {
     let secrets = KeychainStore()
     let templates: TemplateStore
     let queue: OfflineQueue
-    let pipeline: FacePipeline
+    /// Loaded off the main thread: Core ML compiles the models, which would freeze the UI.
+    let pipeline = Task.detached(priority: .userInitiated) {
+        do {
+            return try FacePipeline(modelDir: Bundle.main.resourceURL!, useCoreML: true)
+        } catch {
+            fatalError("Could not start: \(error)")    // broken install: models missing
+        }
+    }
 
     private(set) var api: APIClient
     private var services: (user: String, attendance: AttendanceService, sync: SyncService)?
@@ -35,9 +42,8 @@ final class AppModel: ObservableObject {
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                       appropriateFor: nil, create: true)
             queue = try OfflineQueue(dbURL: support.appendingPathComponent("queue.sqlite"), secrets: secrets)
-            pipeline = try FacePipeline(modelDir: Bundle.main.resourceURL!, useCoreML: true)
         } catch {
-            fatalError("Could not start: \(error)")    // broken install: models or storage missing
+            fatalError("Could not start: \(error)")    // broken install: storage missing
         }
         reload()
         connectivity.start { [weak self] available in
@@ -71,7 +77,7 @@ final class AppModel: ObservableObject {
     }
 
     func checkIn(_ frame: CGImage) async throws -> Outcome {
-        let services = try currentServices()
+        let services = try currentServices(await pipeline.value)
         let outcome = try await services.attendance.check(frame: BGRImage(cgImage: frame), jpeg: frame.jpeg)
         switch outcome {
         case .online:
@@ -87,7 +93,8 @@ final class AppModel: ObservableObject {
     }
 
     func sync() async {
-        guard !needsLogin, let services = try? currentServices() else { return }
+        let pipeline = await pipeline.value
+        guard !needsLogin, let services = try? currentServices(pipeline) else { return }
         let report = await services.sync.syncNow()
         if report.needsLogin { needsLogin = true }
         if report.sent > 0 || report.offline { serverReachable = !report.offline }
@@ -107,7 +114,7 @@ final class AppModel: ObservableObject {
         pendingCount = history.filter { $0.status == nil }.count
     }
 
-    private func currentServices() throws -> (user: String, attendance: AttendanceService, sync: SyncService) {
+    private func currentServices(_ pipeline: FacePipeline) throws -> (user: String, attendance: AttendanceService, sync: SyncService) {
         guard let user else { throw APIError.unauthorized }
         if let services, services.user == user.code { return services }
         let made = (user.code,
