@@ -188,7 +188,7 @@
   .ring .tick { stroke:rgba(255,255,255,.3); stroke-width:2.6; stroke-linecap:round; transition:stroke .16s, filter .16s; }
   .ring .tick.major { stroke:rgba(255,255,255,.46); }
   .ring .tick.on { stroke:#74f0a7; filter:drop-shadow(0 0 3px rgba(116,240,167,.75)); }
-  .ring .sweep { fill:none; stroke:#fff; stroke-opacity:.85; stroke-width:2; stroke-linecap:round; stroke-dasharray:70 600; opacity:0; transform-origin:200px 136px; }
+  .ring .sweep { fill:none; stroke:#fff; stroke-opacity:.85; stroke-width:2; stroke-linecap:round; stroke-dasharray:70 600; opacity:0; transform-origin:200px 150px; }
   .stage.capturing .ring .sweep { opacity:1; animation:sweep 2.6s linear infinite; }
   @keyframes sweep { to { transform:rotate(360deg); } }
   .ring .cross { stroke:url(#crossFade); stroke-width:1.5; opacity:0; transition:opacity .25s, transform .12s linear; }
@@ -335,19 +335,19 @@
         <i class="vf"></i>
         <svg class="ring" id="ring" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
-            <clipPath id="faceClip"><circle cx="200" cy="136" r="104"/></clipPath>
+            <clipPath id="faceClip"><circle cx="200" cy="150" r="104"/></clipPath>
             <linearGradient id="crossFade" gradientUnits="userSpaceOnUse" x1="96" y1="0" x2="304" y2="0"><stop offset="0" stop-color="#9fd4ff" stop-opacity="0"/><stop offset=".5" stop-color="#9fd4ff" stop-opacity=".9"/><stop offset="1" stop-color="#9fd4ff" stop-opacity="0"/></linearGradient>
           </defs>
-          <path class="dim" fill-rule="evenodd" d="M0 0H400V300H0Z M304 136A104 104 0 1 0 96 136A104 104 0 1 0 304 136Z"/>
-          <circle class="glow" cx="200" cy="136" r="104"/>
-          <circle class="face" cx="200" cy="136" r="104"/>
-          <circle class="sweep" cx="200" cy="136" r="109"/>
+          <path class="dim" fill-rule="evenodd" d="M0 0H400V300H0Z M304 150A104 104 0 1 0 96 150A104 104 0 1 0 304 150Z"/>
+          <circle class="glow" cx="200" cy="150" r="104"/>
+          <circle class="face" cx="200" cy="150" r="104"/>
+          <circle class="sweep" cx="200" cy="150" r="109"/>
           <g id="ringTicks"></g>
-          <g clip-path="url(#faceClip)"><line class="cross cross-v" id="crossV" x1="200" y1="32" x2="200" y2="240"/><line class="cross cross-h" id="crossH" x1="96" y1="136" x2="304" y2="136"/></g>
-          <path class="hint l" id="hintL" d="M50 128 L42 136 L50 144"/>
-          <path class="hint r" id="hintR" d="M350 128 L358 136 L350 144"/>
-          <path class="hint u" id="hintU" d="M192 70 L200 62 L208 70"/>
-          <path class="hint d" id="hintD" d="M192 202 L200 210 L208 202"/>
+          <g clip-path="url(#faceClip)"><line class="cross cross-v" id="crossV" x1="200" y1="46" x2="200" y2="254"/><line class="cross cross-h" id="crossH" x1="96" y1="150" x2="304" y2="150"/></g>
+          <path class="hint l" id="hintL" d="M50 142 L42 150 L50 158"/>
+          <path class="hint r" id="hintR" d="M350 142 L358 150 L350 158"/>
+          <path class="hint u" id="hintU" d="M192 84 L200 76 L208 84"/>
+          <path class="hint d" id="hintD" d="M192 216 L200 224 L208 216"/>
         </svg>
         <span class="live-tag"><i></i>Live</span>
         <div class="cue" id="enrCue" aria-live="polite"></div>
@@ -643,7 +643,7 @@ const STEPS = [
 let base = { pitch: 0.55 };
 const cl = x => Math.max(0, Math.min(1, x));
 /* ring: 60 ticks from 12 o'clock clockwise; each pose owns an equal sector and fills as the head nears the target */
-const NT = 60, PER = NT / STEPS.length, RING_CX = 200, RING_CY = 136;
+const NT = 60, PER = NT / STEPS.length, RING_CX = 200, RING_CY = 150;
 $("ringTicks").innerHTML = Array.from({ length: NT }, (_, k) => {
   const a = (k / NT) * 2 * Math.PI - Math.PI / 2, c = Math.cos(a), sn = Math.sin(a), major = k % PER === 0, r1 = 115, r2 = major ? 134 : 128;
   return `<line class="tick${major ? " major" : ""}" x1="${(RING_CX + r1 * c).toFixed(1)}" y1="${(RING_CY + r1 * sn).toFixed(1)}" x2="${(RING_CX + r2 * c).toFixed(1)}" y2="${(RING_CY + r2 * sn).toFixed(1)}"/>`;
