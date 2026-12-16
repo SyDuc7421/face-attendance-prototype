@@ -167,6 +167,15 @@ class FaceEngine:
         self.detector = SCRFD()
         self.recognizer = ArcFace()
         self.liveness = Liveness()
+        # same small models the phone runs, so phone and server templates line up
+        self.mobile_detector = SCRFD("det_500m.onnx")
+        self.mobile_recognizer = ArcFace("w600k_mbf.onnx")
+
+    def embed_mobile(self, img: np.ndarray) -> np.ndarray | None:
+        faces = self.mobile_detector.detect(img)
+        if not faces:
+            return None
+        return self.mobile_recognizer.embed(img, max(faces, key=lambda f: f.area).kps)
 
     def largest_face(self, img: np.ndarray) -> tuple[Face | None, int]:
         faces = self.detector.detect(img)

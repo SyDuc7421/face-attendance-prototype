@@ -33,6 +33,8 @@ MIN_FACE_SIZE = int(os.environ.get("MIN_FACE_SIZE", "80"))             # px, sho
 MIN_DET_SCORE = float(os.environ.get("MIN_DET_SCORE", "0.60"))
 COOLDOWN_SEC = int(os.environ.get("COOLDOWN_SEC", "300"))              # don't log same person twice
 DUP_THRESHOLD = float(os.environ.get("DUP_THRESHOLD", "0.55"))         # enroll: face already registered
+# provisional until calibrated with server/calibrate.py
+MBF_MATCH_THRESHOLD = float(os.environ.get("MBF_MATCH_THRESHOLD", "0.40"))
 
 engine: FaceEngine
 db_lock = threading.Lock()
@@ -129,20 +131,28 @@ def pose(file: UploadFile = File(...)):
 @app.post("/api/enroll")
 def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile] = File(...)):
     """Register a person from several frames. Frames failing quality/liveness are skipped."""
+    return enroll_frames(code, name, [(f.filename, f.file.read()) for f in files])
+
+
+def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict:
+    """Shared by the web admin and the app's self-enrolment. `frames` is [(filename, image bytes)]."""
     code, name = code.strip(), name.strip()
     if not code or not name:
         raise HTTPException(400, "Thiếu mã hoặc tên")
-    results, vecs = [], []
-    for f in files:
-        img = decode(f.file.read())
+    results, vecs, mobile_vecs = [], [], []
+    for filename, data in frames:
+        img = decode(data)
         face, n, live, err = analyze(img)
-        r = {"filename": f.filename, "faces": n, "liveness": round(live, 3)}
+        r = {"filename": filename, "faces": n, "liveness": round(live, 3)}
         if err is None and n > 1:
             err = "multiple_faces"
         if err:
             r.update(accepted=False, reason=err)
         else:
             vecs.append(engine.recognizer.embed(img, face.kps))
+            mobile = engine.embed_mobile(img)
+            if mobile is not None:
+                mobile_vecs.append(mobile)
             r.update(accepted=True, bbox=bbox_json(face))
         results.append(r)
     if len(vecs) < 3:
@@ -167,8 +177,9 @@ def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile]
                              (code, name, datetime.now().isoformat(timespec="seconds")))
             user_id = cur.lastrowid
             mobile_api.set_default_passwords(db)
-        db.executemany("INSERT INTO embeddings(user_id,vec) VALUES(?,?)",
-                       [(user_id, v.tobytes()) for v in vecs])
+        db.executemany("INSERT INTO embeddings(user_id,vec,model) VALUES(?,?,?)",
+                       [(user_id, v.tobytes(), "arcface_r50") for v in vecs]
+                       + [(user_id, v.tobytes(), "mbf") for v in mobile_vecs])
         db.commit()
         reload_gallery()
     return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,

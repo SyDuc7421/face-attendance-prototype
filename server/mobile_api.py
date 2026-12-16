@@ -1,10 +1,11 @@
 """Endpoints for the iOS app: /api/auth/* and /api/me/*."""
 from __future__ import annotations
 
+import base64
 import time
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 import auth
 
@@ -53,6 +54,25 @@ def build_router(core) -> APIRouter:
     def me(user_id: int = Depends(auth.current_user)):
         with core.db_lock:
             return session(user_id)["user"]
+
+    @router.post("/api/me/enroll")
+    def enroll(files: list[UploadFile] = File(...), user_id: int = Depends(auth.current_user)):
+        with core.db_lock:
+            user = session(user_id)["user"]
+        return core.enroll_frames(user["code"], user["name"], [(f.filename, f.file.read()) for f in files])
+
+    @router.get("/api/me/template")
+    def template(user_id: int = Depends(auth.current_user)):
+        with core.db_lock:
+            rows = core.db.execute("SELECT id, vec FROM embeddings WHERE user_id=? AND model='mbf' ORDER BY id",
+                                   (user_id,)).fetchall()
+        if not rows:
+            raise HTTPException(404, "no_template")
+        return {"version": rows[-1][0], "model": "w600k_mbf", "dim": 512,
+                "vectors": [base64.b64encode(vec).decode() for _, vec in rows],
+                "match_threshold": core.MBF_MATCH_THRESHOLD, "liveness_threshold": core.LIVENESS_THRESHOLD,
+                "cooldown_sec": core.COOLDOWN_SEC, "min_face_size": core.MIN_FACE_SIZE,
+                "min_det_score": core.MIN_DET_SCORE}
 
     return router
 

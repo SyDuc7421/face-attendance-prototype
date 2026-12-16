@@ -24,6 +24,10 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
 return 503. People enrolled from the web get a password equal to their code — **change this before any real use**.
 
+## Model licence
+InsightFace code is MIT, but its pretrained models (`det_*`, `w600k_*`) are **for non-commercial research
+only** (upstream README, "License"). Do not ship this prototype commercially with them.
+
 ## Tunables (env vars)
 `MATCH_THRESHOLD` (0.40 cosine), `LIVENESS_THRESHOLD` (0.50), `MIN_FACE_SIZE` (80 px), `COOLDOWN_SEC` (300),
 `DUP_THRESHOLD` (0.55), `ORT_THREADS`. Provider order is CUDA (`onnxruntime-gpu`), then CoreML (the stock `onnxruntime` wheel on macOS), then CPU; the first one available is used.

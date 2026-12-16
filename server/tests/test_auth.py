@@ -74,7 +74,7 @@ def test_without_secret_auth_is_503_and_web_still_works(client, monkeypatch):
 def test_web_enrolled_user_logs_in_with_code(client):
     web_enroll(client, "nv01", 1)
     body = login(client, code="nv01", password="nv01").json()
-    assert body["user"]["has_template"] is False  # arcface only until the mobile model exists
+    assert body["user"]["has_template"] is True
 
 
 def test_preexisting_user_gets_default_password_at_startup(tmp_path, monkeypatch):

@@ -41,6 +41,10 @@ class FakeEngine:
 
     detector, recognizer, liveness = _Detector(), _Recognizer(), _Liveness()
 
+    def embed_mobile(self, img):
+        person = int(img[0, 0, 0])
+        return person_vec(person) if person else None
+
     def largest_face(self, img):
         person, _, size = (int(v) for v in img[0, 0])
         if person == 0:

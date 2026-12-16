@@ -5,3 +5,7 @@ models/*.zip
 *.db
 __pycache__/
 *.pyc
+# face photos for the parity test (never commit)
+ios/fixtures/
+.build/
+*.xcodeproj
