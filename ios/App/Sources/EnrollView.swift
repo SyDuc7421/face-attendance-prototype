@@ -1,3 +1,4 @@
+import AVFoundation
 import FaceCore
 import SwiftUI
 
@@ -5,29 +6,25 @@ import SwiftUI
 struct EnrollView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var camera = CameraController()
-    @State private var cue = "Tap Start to enroll your face"
+    @State private var cue = "Enroll your face to check in"
+    @State private var detail = "Six photos: straight ahead, left, right, up, down, then straight again."
+    @State private var pose: Int?       // the pose being asked for
     @State private var taken = 0
     @State private var running = false
     @State private var attempt = 0
 
     var body: some View {
-        VStack(spacing: 16) {
-            CameraPreview(session: camera.session)
-                .aspectRatio(3 / 4, contentMode: .fit)
-                .clipShape(Ellipse())
-            ProgressView(value: Double(taken), total: Double(PoseGuide.cues.count))
-            Text(cue).font(.headline).multilineTextAlignment(.center)
-            Button(running ? "Cancel" : "Start") {
-                running.toggle()
-                if running { attempt += 1 } else { cue = "Cancelled" }
-            }
-            .buttonStyle(.borderedProminent)
+        EnrollScreen(cue: cue, detail: detail, pose: pose, taken: taken, running: running, session: camera.session) {
+            running.toggle()
+            if running { attempt += 1 } else { show("Enrollment cancelled", "No photos were sent.") }
         }
-        .padding()
-        .navigationTitle("Enroll face")
         .toolbar { SignOutButton() }
         .task(id: running ? attempt : 0) { if running { await enroll() } }
         .onDisappear { running = false; camera.stop() }
+    }
+
+    private func show(_ cue: String, _ detail: String = "", pose: Int? = nil) {
+        (self.cue, self.detail, self.pose) = (cue, detail, pose)
     }
 
     private func enroll() async {
@@ -40,13 +37,13 @@ struct EnrollView: View {
                 let pipeline = model.pipeline
                 let found = try await Task.detached { try pipeline.analyze(BGRImage(cgImage: frame)) }.value
                 if Task.isCancelled { return }
-                if found.faces > 1 { cue = "Only one person in the frame"; continue }
+                if found.faces > 1 { show("Only one person in the frame"); continue }
                 let step = guide.feed(found.face, imageSize: CGSize(width: frame.width, height: frame.height))
                 switch step {
-                case .noFace: cue = "No face yet, move into the frame"
-                case .tooSmall: cue = "Move closer to the camera"
-                case .adjust(let i): cue = "\(i + 1)/6 · \(PoseGuide.cues[i])"
-                case .hold(let i): cue = "\(i + 1)/6 · \(PoseGuide.cues[i]) · hold still…"
+                case .noFace: show("No face yet", "Move into the frame.")
+                case .tooSmall: show("Move closer to the camera")
+                case .adjust(let i): show(PoseGuide.cues[i], "Photo \(i + 1) of \(PoseGuide.cues.count)", pose: i)
+                case .hold(let i): show("Hold still…", "Photo \(i + 1) of \(PoseGuide.cues.count)", pose: i)
                 case .capture:
                     photos.append(frame.jpeg)
                     taken = photos.count
@@ -57,18 +54,103 @@ struct EnrollView: View {
             }
             if Task.isCancelled { return }
             camera.stop()
-            cue = "Uploading photos…"
+            show("Uploading photos…")
             let result = try await model.api.enroll(frames: photos)
-            cue = result.message
+            show(result.ok ? "Face enrolled" : "Not enrolled", result.message)
             if result.ok { await model.refreshTemplate() }
         } catch APIError.unauthorized {
             model.needsLogin = true
         } catch is CancellationError {
             return      // "Cancel" or leaving the screen: keep the current message and any newer attempt
         } catch {
-            cue = describe(error)
+            show("Not enrolled", describe(error))
         }
         running = false
+    }
+}
+
+struct EnrollScreen: View {
+    let cue: String
+    let detail: String
+    let pose: Int?
+    let taken: Int
+    let running: Bool
+    let session: AVCaptureSession
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(spacing: 24) {
+            CameraPreview(session: session)
+                .background(Color.ink)
+                .overlay {
+                    if !running {       // covers the last camera frame
+                        Color.ink.overlay { Image(systemName: "person.fill").font(.system(size: 96)).foregroundStyle(.white.opacity(0.3)) }
+                    }
+                }
+                .overlay(alignment: arrow?.edge ?? .center) {
+                    if let arrow {
+                        Image(systemName: arrow.symbol).font(.system(size: 28, weight: .heavy)).foregroundStyle(Color.ink)
+                            .frame(width: 56, height: 56).background(Color.marigold, in: Circle()).padding(16)
+                    }
+                }
+                .clipShape(Ellipse())
+                .padding(16)
+                .overlay { ring }
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement()
+                .accessibilityLabel("Photos taken")
+                .accessibilityValue("\(taken) of \(PoseGuide.cues.count)")
+            VStack(spacing: 4) {
+                Text(cue).font(.headline2)
+                Text(detail).foregroundStyle(.secondary).lineLimit(3, reservesSpace: true)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(running ? "Cancel" : "Start", action: toggle).buttonStyle(PrimaryButtonStyle())
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+        .navigationTitle("Enroll face")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// One segment per photo, clockwise from the top.
+    private var ring: some View {
+        ForEach(0..<PoseGuide.cues.count, id: \.self) { i in
+            RingSegment(index: i, count: PoseGuide.cues.count)
+                .stroke(i < taken ? Color.go : Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 8, lineCap: .round))
+        }
+        .padding(4)
+        .animation(.easeOut(duration: 0.25), value: taken)
+    }
+
+    /// The preview is mirrored, so the person's left is the left of the screen.
+    private var arrow: (edge: Alignment, symbol: String)? {
+        switch pose {
+        case 1: return (.leading, "arrow.left")
+        case 2: return (.trailing, "arrow.right")
+        case 3: return (.top, "arrow.up")
+        case 4: return (.bottom, "arrow.down")
+        default: return nil
+        }
+    }
+}
+
+/// Part of the ellipse inscribed in the frame.
+struct RingSegment: Shape {
+    let index: Int
+    let count: Int
+
+    func path(in rect: CGRect) -> Path {
+        let sweep = 2 * Double.pi / Double(count), gap = 0.07
+        let start = Double(index) * sweep - .pi / 2 + gap
+        return Path { path in
+            path.addLines((0...24).map { step in
+                let angle = start + (sweep - 2 * gap) * Double(step) / 24
+                return CGPoint(x: rect.midX + rect.width / 2 * cos(angle), y: rect.midY + rect.height / 2 * sin(angle))
+            })
+        }
     }
 }
 
