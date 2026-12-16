@@ -7,6 +7,7 @@ struct AttendanceView: View {
     @State private var result = "Nhìn vào camera rồi nhấn Điểm danh"
     @State private var tint = Color.primary
     @State private var busy = false
+    @State private var cameraReady = false      // without frames a check-in would wait forever
 
     var body: some View {
         VStack(spacing: 16) {
@@ -17,13 +18,18 @@ struct AttendanceView: View {
             Text(result).font(.headline).foregroundStyle(tint).multilineTextAlignment(.center)
             Button("Điểm danh") { busy = true }
                 .buttonStyle(.borderedProminent)
-                .disabled(busy)
+                .disabled(busy || !cameraReady)
         }
         .padding()
         .navigationTitle("Điểm danh")
         .toolbar { SignOutButton() }
         .task {
-            do { try await camera.start() } catch { show(describe(error), .red) }
+            do {
+                try await camera.start()
+                cameraReady = true
+            } catch {
+                show(describe(error), .red)
+            }
         }
         .task(id: busy) { if busy { await checkIn(); busy = false } }
         .onDisappear { camera.stop() }
@@ -80,7 +86,7 @@ func reasonText(_ code: String) -> String {
     case "too_small": return "Lại gần camera hơn"
     case "spoof": return "Nghi ngờ ảnh giả"
     case "mismatch": return "Khuôn mặt không khớp"
-    case "bad_image": return "Ảnh lỗi"
+    case "bad_image", "bad_item": return "Dữ liệu lượt này bị lỗi"
     default: return code
     }
 }

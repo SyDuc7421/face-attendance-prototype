@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI):
     global engine, db
     db = database.connect(DB_PATH)
     mobile_api.set_default_passwords(db)
-    app.state.db = db
+    app.state.db, app.state.db_lock = db, db_lock
     reload_gallery()
     engine = FaceEngine()
     engine.detector.detect(np.zeros((480, 640, 3), np.uint8))   # warm-up
@@ -253,7 +253,9 @@ def logs(limit: int = 100, all: bool = False):
     """Accepted attendance only; `all=1` also lists rejected and repeated offline entries."""
     where = "" if all else "WHERE l.status='accepted'"
     with db_lock:
-        rows = db.execute(f"""SELECT l.id,u.code,u.name,l.ts,l.similarity,l.liveness,
+        # offline rows: show what the server measured, not what the phone claimed
+        rows = db.execute(f"""SELECT l.id,u.code,u.name,l.ts,
+                             COALESCE(l.recheck_similarity,l.similarity),COALESCE(l.recheck_liveness,l.liveness),
                              l.status,l.source,l.reason,l.suspicious_time
                              FROM logs l JOIN users u ON u.id=l.user_id {where}
                              ORDER BY l.ts DESC, l.id DESC LIMIT ?""", (limit,)).fetchall()

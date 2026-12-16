@@ -49,6 +49,8 @@ def current_user(request: Request, authorization: str = Header("")) -> int:
     user_id, expires = (int(part) for part in payload.split("."))
     if time.time() >= expires:
         raise HTTPException(401, "Phiên đăng nhập đã hết hạn")
-    if not request.app.state.db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+    with request.app.state.db_lock:     # one shared SQLite connection for every worker thread
+        exists = request.app.state.db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone()
+    if not exists:
         raise HTTPException(401, "Tài khoản không còn tồn tại")
     return user_id

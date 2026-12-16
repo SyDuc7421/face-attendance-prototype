@@ -58,6 +58,7 @@ final class AppModel: ObservableObject {
         } else {
             try await api.login(code: code, password: password)
         }
+        if templates.load(userCode: session.user.code) == nil { try? templates.clear() }   // never keep another person's
         save(session.user)
         needsLogin = false
         await refresh()
@@ -73,7 +74,9 @@ final class AppModel: ObservableObject {
         let services = try currentServices()
         let outcome = try await services.attendance.check(frame: BGRImage(cgImage: frame), jpeg: frame.jpeg)
         switch outcome {
-        case .online: serverReachable = true
+        case .online:
+            serverReachable = true
+            Task { await retryPending() }
         case .queued:
             serverReachable = false
             BackgroundSync.schedule()
@@ -90,6 +93,11 @@ final class AppModel: ObservableObject {
         if report.sent > 0 || report.offline { serverReachable = !report.offline }
         syncMessage = report.error ?? ""
         reload()
+    }
+
+    /// The network path does not change when only the server comes back, so also retry from here.
+    func retryPending() async {
+        if pendingCount > 0 { await sync() }
     }
 
     func reload() {

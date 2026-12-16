@@ -84,7 +84,8 @@ public actor APIClient {
         let data: Data, response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
-        } catch is URLError {
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
             throw APIError.offline
         }
         let status = (response as! HTTPURLResponse).statusCode
@@ -93,11 +94,17 @@ public actor APIClient {
                 ?? String(decoding: data, as: UTF8.self)
             if status == 401 { throw APIError.unauthorized }
             if status == 404 && detail == "no_template" { throw APIError.noTemplate }
+            // a proxy without its backend is as good as no network, except while signing in
+            if (502...504).contains(status) && !path.hasPrefix("api/auth/") { throw APIError.offline }
             throw APIError.server(status, detail)
         }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(T.self, from: data)
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.offline      // e.g. a captive portal answering 200 with its own page
+        }
     }
 }
 

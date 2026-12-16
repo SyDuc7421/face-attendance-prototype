@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import time
 from datetime import datetime
 
@@ -19,6 +20,15 @@ def similarity_to_user(core, user_id: int, img, face) -> float:
     vec = core.engine.recognizer.embed(img, face.kps)
     mine = core.gallery_vecs[core.gallery_uid == user_id]
     return float((mine @ vec).max()) if len(mine) else 0.0
+
+
+def is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_valid_item(item: dict) -> bool:
+    return isinstance(item.get("boot_id"), str) and all(
+        is_number(item.get(key)) for key in ("captured_at", "mono_captured", "similarity", "liveness"))
 
 
 def is_suspicious(item: dict, batch: dict, now: float) -> bool:
@@ -124,17 +134,23 @@ def build_router(core) -> APIRouter:
                 out.update(status="ok", ts=ts)
         return out
 
-    def seen(user_id: int, client_id: str) -> str | None:
-        """'duplicate' if this entry was already recorded, 'rejected' if the id belongs to someone else."""
-        row = core.db.execute("SELECT user_id FROM logs WHERE client_id=?", (client_id,)).fetchone()
-        return None if row is None else "duplicate" if row[0] == user_id else "rejected"
+    def seen(user_id: int, client_id: str) -> tuple[str, str | None] | None:
+        """Answer for a resent entry. A lost response must not turn a rejection into 'already recorded'."""
+        row = core.db.execute("SELECT user_id, status, reason FROM logs WHERE client_id=?",
+                              (client_id,)).fetchone()
+        if row is None:
+            return None
+        owner, status, reason = row
+        if owner != user_id:
+            return "rejected", None
+        return ("duplicate", None) if status == "accepted" else (status, reason)
 
     def recheck(user_id: int, item: dict, data: bytes, suspicious: bool) -> tuple[str, str | None]:
         client_id = item["client_id"]
         with core.db_lock:
             known = seen(user_id, client_id)
         if known:
-            return known, None
+            return known
         similarity, live, reason = None, 0.0, None
         try:
             img = core.decode(data)
@@ -153,7 +169,7 @@ def build_router(core) -> APIRouter:
         with core.db_lock:
             known = seen(user_id, client_id)
             if known:
-                return known, None
+                return known
             status = "rejected" if reason else "already" if core.recent_log(user_id, when) else "accepted"
             core.db.execute(
                 """INSERT INTO logs(user_id,ts,similarity,liveness,source,status,client_id,captured_at,reason,
@@ -169,7 +185,12 @@ def build_router(core) -> APIRouter:
         try:
             body = json.loads(items)
             entries = body["items"]
+            well_formed = (isinstance(entries, list) and isinstance(body["boot_id"], str)
+                           and is_number(body["sent_at"]) and is_number(body["mono_sent"])
+                           and all(isinstance(e, dict) and isinstance(e.get("client_id"), str) for e in entries))
         except (ValueError, KeyError, TypeError):
+            well_formed = False
+        if not well_formed:
             raise HTTPException(400, "items không hợp lệ")
         if len(entries) > MAX_BATCH:
             raise HTTPException(413, f"Tối đa {MAX_BATCH} lượt mỗi lần")
@@ -179,6 +200,10 @@ def build_router(core) -> APIRouter:
             data = images.get(item["client_id"])
             if data is None:
                 continue        # no result: the phone keeps the entry and retries
+            if not is_valid_item(item):     # answered on its own so it cannot block the others
+                results.append({"client_id": item["client_id"], "status": "rejected", "reason": "bad_item",
+                                "suspicious_time": False})
+                continue
             suspicious = is_suspicious(item, body, now)
             status, reason = recheck(user_id, item, data, suspicious)
             results.append({"client_id": item["client_id"], "status": status, "reason": reason,

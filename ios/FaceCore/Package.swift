@@ -9,7 +9,7 @@ let package = Package(
     targets: [
         .binaryTarget(name: "onnxruntime", path: "Vendor/onnxruntime.xcframework"),
         .target(name: "OrtShim", dependencies: ["onnxruntime"],
-                linkerSettings: [.linkedLibrary("c++"), .linkedFramework("CoreML")]),
+                linkerSettings: [.linkedLibrary("c++"), .linkedLibrary("z"), .linkedFramework("CoreML")]),
         .target(name: "FaceCore", dependencies: ["OrtShim"]),
         .testTarget(name: "FaceCoreTests", dependencies: ["FaceCore"]),
     ]

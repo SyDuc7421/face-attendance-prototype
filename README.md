@@ -47,6 +47,7 @@ checks at sign-up, changing the default password, and authentication on the web 
     uv pip install -r requirements-dev.txt && .venv/bin/python -m pytest     # server
     ios/test.sh        # FaceCore on this Mac (Mac Catalyst)
     ios/typecheck.sh   # app sources
+    ios/device-build.sh   # compile and link for a real iPhone, unsigned
 The parity test needs five or more face PNGs in `ios/fixtures/faces/` (never committed), then
 `.venv/bin/python server/export_fixtures.py`; without them it is skipped.
 

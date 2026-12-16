@@ -1,4 +1,5 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -93,3 +94,10 @@ def test_password_over_bcrypt_limit_is_400_not_500(client):
     assert signup(client, password="x" * 73).status_code == 400
     assert login(client, password="x" * 73).status_code == 401
     assert web_enroll(client, "c" * 80, 2)["ok"]
+
+
+def test_concurrent_requests_stay_signed_in(client):
+    token = signup(client).json()["token"]
+    with ThreadPoolExecutor(12) as pool:
+        codes = set(pool.map(lambda _: whoami(client, token).status_code, range(1800)))
+    assert codes == {200}

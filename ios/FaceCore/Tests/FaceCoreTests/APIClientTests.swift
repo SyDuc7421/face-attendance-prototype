@@ -43,6 +43,28 @@ final class APIClientTests: XCTestCase {
         await assertThrows(.server(500, "boom")) { _ = try await self.api.template() }
     }
 
+    func testBrokenGatewayOrCaptivePortalCountsAsOffline() async {
+        for status in [502, 503, 504] {
+            StubProtocol.handler = { _, _ in (status, self.json("Bad Gateway")) }
+            await assertThrows(.offline) { _ = try await self.api.attendance(frame: Data([1])) }
+        }
+        StubProtocol.handler = { _, _ in (200, self.json("<html>Sign in to Wi-Fi</html>")) }
+        await assertThrows(.offline) { _ = try await self.api.attendance(frame: Data([1])) }
+        // signing in must still show what the server says
+        StubProtocol.handler = { _, _ in (503, self.json(#"{"detail":"no secret"}"#)) }
+        await assertThrows(.server(503, "no secret")) { _ = try await self.api.login(code: "a", password: "b") }
+    }
+
+    func testCancelledRequestIsNotOffline() async {
+        StubProtocol.handler = { _, _ in throw URLError(.cancelled) }
+        do {
+            _ = try await api.attendance(frame: Data([1]))
+            XCTFail("expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+    }
+
     func testBatchNamesFramesByClientID() async throws {
         StubProtocol.handler = { _, body in
             let text = String(decoding: body, as: UTF8.self)

@@ -144,3 +144,40 @@ def test_client_id_of_another_user_is_rejected(client, headers):
     r = send(client, {"Authorization": f"Bearer {token}"}, [it], [frame(2)])
     assert [s for s, _ in statuses(r)] == ["rejected"]
     assert count_logs() == 1
+
+
+@pytest.mark.parametrize("image, reason", [(frame(2), "mismatch"), (frame(1, liveness=0.1), "spoof")])
+def test_resending_a_rejected_entry_still_says_rejected(client, headers, image, reason):
+    items = [item()]
+    send(client, headers, items, [image])
+    assert statuses(send(client, headers, items, [image])) == [("rejected", reason)]
+    assert count_logs() == 1
+
+
+def test_resending_an_already_entry_still_says_already(client, headers):
+    t = time.time() - 600
+    items = [item(t), item(t + 10)]
+    send(client, headers, items)
+    assert [s for s, _ in statuses(send(client, headers, items))] == ["duplicate", "already"]
+
+
+@pytest.mark.parametrize("bad", [{"similarity": "abc"}, {"liveness": None}, {"captured_at": "x"},
+                                 {"mono_captured": float("inf")}, {"boot_id": 7}])
+def test_malformed_item_is_rejected_alone(client, headers, bad):
+    r = send(client, headers, [item(**bad), item()])
+    assert statuses(r) == [("rejected", "bad_item"), ("accepted", None)]
+    assert client.get("/api/logs?all=1").status_code == 200
+    assert count_logs() == 1
+
+
+@pytest.mark.parametrize("body", ['{"items": 5}', '{"items": [], "sent_at": "x", "mono_sent": 1, "boot_id": "b"}',
+                                  '{"items": [1], "sent_at": 1, "mono_sent": 1, "boot_id": "b"}'])
+def test_malformed_batch_is_400(client, headers, body):
+    r = client.post("/api/me/attendance/batch", headers=headers, data={"items": body})
+    assert r.status_code == 400
+
+
+def test_log_shows_the_servers_scores_not_the_phones(client, headers):
+    send(client, headers, [item(similarity=0.11, liveness=0.22)])
+    row = client.get("/api/logs").json()[0]
+    assert (row["similarity"], row["liveness"]) == (1.0, 0.9)
