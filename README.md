@@ -28,7 +28,8 @@ return 503. People enrolled from the web get a password equal to their code — 
 Needs a Mac with Xcode and `brew install xcodegen`.
 
     ./download_models.sh && ios/fetch_onnxruntime.sh
-    xcodegen --spec ios/App/project.yml && open ios/App/FaceAttendance.xcodeproj   # pick your signing team, run on an iPhone
+    xcodegen --spec ios/App/project.yml && open ios/App/FaceAttendance.xcodeproj   # run on an iPhone or My Mac (Mac Catalyst)
+    # signing: echo "DEVELOPMENT_TEAM = <your team id>" > ios/App/Signing.local.xcconfig   (before xcodegen)
     # first time on the phone: Xcode > Settings > Accounts (add your Apple ID), then enable Developer Mode on the iPhone
     cd server && TOKEN_SECRET=$(openssl rand -hex 32) uvicorn app:app --host 0.0.0.0 --port 8000
 

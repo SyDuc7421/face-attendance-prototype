@@ -10,6 +10,9 @@ targets:
   FaceAttendance:
     type: application
     platform: iOS
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     sources:
       - Sources
       - path: ../../models/det_500m.onnx
@@ -22,6 +25,10 @@ targets:
         buildPhase: resources
     dependencies:
       - package: FaceCore
+    entitlements:
+      path: FaceAttendance.entitlements
+      properties:
+        keychain-access-groups: ["$(AppIdentifierPrefix)local.faceattendance"]   # Mac Catalyst needs it for Keychain
     info:
       path: Info.plist
       properties:
