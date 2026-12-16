@@ -31,6 +31,27 @@ final class PoseGuideTests: XCTestCase {
         XCTAssertEqual(guide.feed(face(yaw: 0.3), imageSize: frame), .capture(1))
     }
 
+    func testReadingFillsAsThePoseGetsCloser() throws {
+        var guide = PoseGuide()
+        func progress(_ face: Face?) -> Float? {
+            _ = guide.feed(face, imageSize: frame)
+            return guide.reading?.progress
+        }
+        XCTAssertNil(progress(nil))
+        XCTAssertNil(progress(face(size: 70)))
+        for expected: Float in [0.733, 0.867, 1] {      // reached: the rest fills while holding still
+            XCTAssertEqual(try XCTUnwrap(progress(face())), expected, accuracy: 0.01)
+        }
+        XCTAssertEqual(guide.reading?.step, 0)
+
+        XCTAssertEqual(try XCTUnwrap(progress(face(yaw: -0.3))), 0, accuracy: 0.01)    // wrong way
+        XCTAssertEqual(try XCTUnwrap(progress(face(yaw: 0.11))), 0.3, accuracy: 0.01)  // half way there
+        XCTAssertEqual(guide.reading?.step, 1)
+        XCTAssertEqual(try XCTUnwrap(guide.reading?.yaw), 0.11, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(guide.reading?.pitch), 0, accuracy: 0.001)
+        XCTAssertNil(progress(nil))
+    }
+
     func testSixStepsThenDone() {
         var guide = PoseGuide()
         let poses = [face(), face(yaw: 0.3), face(yaw: -0.3), face(pitch: 0.4), face(pitch: 0.7), face()]
