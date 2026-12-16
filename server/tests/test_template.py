@@ -64,3 +64,8 @@ def test_user_with_only_old_vectors_has_no_template(client):
     app_module.db.commit()
     r = client.get("/api/me/template", headers=headers)
     assert (r.status_code, r.json()) == (404, {"detail": "no_template"})
+
+
+def test_user_list_counts_each_photo_once(client):
+    web_enroll(client, "a", 1)
+    assert client.get("/api/users").json()[0]["samples"] == 3

@@ -720,7 +720,7 @@ async function loadData() {
   try { [users, logs] = await Promise.all([fetch(API + "/api/users").then(r => r.json()), fetch(API + "/api/logs?limit=200").then(r => r.json())]); }
   catch { return; }
   renderUsers();
-  $("logsBody").innerHTML = logs.map(l => `<tr><td class="mono">${esc(l.ts.replace("T", " "))}</td><td>${esc(l.name)}</td><td class="mono">${esc(l.code)}</td>
+  $("logsBody").innerHTML = logs.map(l => `<tr><td class="mono">${esc(l.ts.replace("T", " "))}${l.suspicious_time ? ' <span class="pill">giờ đáng ngờ</span>' : ""}</td><td>${esc(l.name)}</td><td class="mono">${esc(l.code)}</td>
     <td class="num"><span class="pill ${l.similarity >= 0.5 ? "good" : ""}">${l.similarity.toFixed(2)}</span></td><td class="num"><span class="pill">${l.liveness.toFixed(2)}</span></td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">Chưa có lượt điểm danh nào.</td></tr>`;
 }

@@ -100,6 +100,13 @@ def analyze(img: np.ndarray):
     return face, n, live, None
 
 
+def recent_log(user_id: int, when: datetime) -> str | None:
+    """Time of an accepted attendance within COOLDOWN_SEC of `when` (either side), if any. Hold db_lock."""
+    rows = db.execute("SELECT ts FROM logs WHERE user_id=? AND status='accepted' ORDER BY ts DESC", (user_id,))
+    return next((ts for ts, in rows
+                 if abs((when - datetime.fromisoformat(ts)).total_seconds()) < COOLDOWN_SEC), None)
+
+
 # ------------------------------------------------------------------ API
 @app.get("/api/health")
 def health():
@@ -208,11 +215,10 @@ def attendance(file: UploadFile = File(...)):
         out.update(user_id=uid, code=code, name=name)
         now = datetime.now()
         with db_lock:
-            last = db.execute("SELECT ts FROM logs WHERE user_id=? AND status='accepted' ORDER BY ts DESC LIMIT 1",
-                              (uid,)).fetchone()
-            if last and (now - datetime.fromisoformat(last[0])).total_seconds() < COOLDOWN_SEC:
+            last = recent_log(uid, now)
+            if last:
                 out["status"] = "already"
-                out["last_ts"] = last[0]
+                out["last_ts"] = last
             else:
                 db.execute("INSERT INTO logs(user_id,ts,similarity,liveness) VALUES(?,?,?,?)",
                            (uid, now.isoformat(timespec="seconds"), sim, live))
@@ -227,7 +233,7 @@ def attendance(file: UploadFile = File(...)):
 def users():
     with db_lock:
         rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id)
-                             FROM users u LEFT JOIN embeddings e ON e.user_id=u.id
+                             FROM users u LEFT JOIN embeddings e ON e.user_id=u.id AND e.model='arcface_r50'
                              GROUP BY u.id ORDER BY u.id""").fetchall()
     return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4]} for r in rows]
 
@@ -243,14 +249,17 @@ def delete_user(user_id: int):
 
 
 @app.get("/api/logs")
-def logs(limit: int = 100):
+def logs(limit: int = 100, all: bool = False):
+    """Accepted attendance only; `all=1` also lists rejected and repeated offline entries."""
+    where = "" if all else "WHERE l.status='accepted'"
     with db_lock:
-        rows = db.execute("""SELECT l.id,u.code,u.name,l.ts,l.similarity,l.liveness
-                             FROM logs l JOIN users u ON u.id=l.user_id
-                             WHERE l.status='accepted'
+        rows = db.execute(f"""SELECT l.id,u.code,u.name,l.ts,l.similarity,l.liveness,
+                             l.status,l.source,l.reason,l.suspicious_time
+                             FROM logs l JOIN users u ON u.id=l.user_id {where}
                              ORDER BY l.ts DESC, l.id DESC LIMIT ?""", (limit,)).fetchall()
     return [{"id": r[0], "code": r[1], "name": r[2], "ts": r[3],
-             "similarity": round(r[4], 3), "liveness": round(r[5], 3)} for r in rows]
+             "similarity": round(r[4], 3), "liveness": round(r[5], 3),
+             "status": r[6], "source": r[7], "reason": r[8], "suspicious_time": bool(r[9])} for r in rows]
 
 
 @app.get("/")

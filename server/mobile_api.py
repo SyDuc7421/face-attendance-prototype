@@ -2,12 +2,33 @@
 from __future__ import annotations
 
 import base64
+import json
 import time
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 import auth
+
+MAX_BATCH = 20
+CLOCK_TOLERANCE = 120   # seconds of wall-clock drift before an offline entry is flagged
+
+
+def similarity_to_user(core, user_id: int, img, face) -> float:
+    """1:1 ArcFace comparison against the user's own samples only."""
+    vec = core.engine.recognizer.embed(img, face.kps)
+    mine = core.gallery_vecs[core.gallery_uid == user_id]
+    return float((mine @ vec).max()) if len(mine) else 0.0
+
+
+def is_suspicious(item: dict, batch: dict, now: float) -> bool:
+    if item["captured_at"] > now + CLOCK_TOLERANCE:
+        return True
+    if item["boot_id"] != batch["boot_id"]:
+        return False        # monotonic clock restarted: nothing to compare against
+    wall = batch["sent_at"] - item["captured_at"]
+    mono = batch["mono_sent"] - item["mono_captured"]
+    return abs(wall - mono) > CLOCK_TOLERANCE
 
 
 def build_router(core) -> APIRouter:
@@ -73,6 +94,96 @@ def build_router(core) -> APIRouter:
                 "match_threshold": core.MBF_MATCH_THRESHOLD, "liveness_threshold": core.LIVENESS_THRESHOLD,
                 "cooldown_sec": core.COOLDOWN_SEC, "min_face_size": core.MIN_FACE_SIZE,
                 "min_det_score": core.MIN_DET_SCORE}
+
+    @router.post("/api/me/attendance")
+    def attendance(file: UploadFile = File(...), user_id: int = Depends(auth.current_user)):
+        img = core.decode(file.file.read())
+        face, n, live, err = core.analyze(img)
+        out = {"status": err or "", "faces": n, "liveness": round(live, 3),
+               "bbox": core.bbox_json(face) if face is not None else None,
+               "img_w": img.shape[1], "img_h": img.shape[0]}
+        if err:
+            return out
+        sim = similarity_to_user(core, user_id, img, face)
+        out["similarity"] = round(sim, 3)
+        if sim < core.MATCH_THRESHOLD:
+            out["status"] = "mismatch"
+            return out
+        now = datetime.now()
+        with core.db_lock:
+            user = session(user_id)["user"]
+            out.update(user_id=user_id, code=user["code"], name=user["name"])
+            last = core.recent_log(user_id, now)
+            if last:
+                out.update(status="already", last_ts=last)
+            else:
+                ts = now.isoformat(timespec="seconds")
+                core.db.execute("INSERT INTO logs(user_id,ts,similarity,liveness) VALUES(?,?,?,?)",
+                                (user_id, ts, sim, live))
+                core.db.commit()
+                out.update(status="ok", ts=ts)
+        return out
+
+    def seen(user_id: int, client_id: str) -> str | None:
+        """'duplicate' if this entry was already recorded, 'rejected' if the id belongs to someone else."""
+        row = core.db.execute("SELECT user_id FROM logs WHERE client_id=?", (client_id,)).fetchone()
+        return None if row is None else "duplicate" if row[0] == user_id else "rejected"
+
+    def recheck(user_id: int, item: dict, data: bytes, suspicious: bool) -> tuple[str, str | None]:
+        client_id = item["client_id"]
+        with core.db_lock:
+            known = seen(user_id, client_id)
+        if known:
+            return known, None
+        similarity, live, reason = None, 0.0, None
+        try:
+            img = core.decode(data)
+        except HTTPException:
+            reason = "bad_image"
+        else:
+            face, _, live, reason = core.analyze(img)
+            if reason is None:
+                similarity = similarity_to_user(core, user_id, img, face)
+                if similarity < core.MATCH_THRESHOLD:
+                    reason = "mismatch"
+        try:
+            when = datetime.fromtimestamp(item["captured_at"])
+        except (OverflowError, OSError, ValueError):
+            when, suspicious = datetime.now(), True
+        with core.db_lock:
+            known = seen(user_id, client_id)
+            if known:
+                return known, None
+            status = "rejected" if reason else "already" if core.recent_log(user_id, when) else "accepted"
+            core.db.execute(
+                """INSERT INTO logs(user_id,ts,similarity,liveness,source,status,client_id,captured_at,reason,
+                   recheck_similarity,recheck_liveness,suspicious_time) VALUES(?,?,?,?,'offline',?,?,?,?,?,?,?)""",
+                (user_id, when.isoformat(timespec="seconds"), item["similarity"], item["liveness"], status,
+                 client_id, item["captured_at"], reason, similarity, live, int(suspicious)))
+            core.db.commit()
+        return status, reason
+
+    @router.post("/api/me/attendance/batch")
+    def batch(items: str = Form(...), frames: list[UploadFile] = File(default=[]),
+              user_id: int = Depends(auth.current_user)):
+        try:
+            body = json.loads(items)
+            entries = body["items"]
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(400, "items không hợp lệ")
+        if len(entries) > MAX_BATCH:
+            raise HTTPException(413, f"Tối đa {MAX_BATCH} lượt mỗi lần")
+        images = {f.filename: f.file.read() for f in frames}
+        results, now = [], time.time()
+        for item in entries:
+            data = images.get(item["client_id"])
+            if data is None:
+                continue        # no result: the phone keeps the entry and retries
+            suspicious = is_suspicious(item, body, now)
+            status, reason = recheck(user_id, item, data, suspicious)
+            results.append({"client_id": item["client_id"], "status": status, "reason": reason,
+                            "suspicious_time": suspicious})
+        return {"results": results}
 
     return router
 
