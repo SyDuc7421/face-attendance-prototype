@@ -110,14 +110,29 @@ class SCRFD:
         return keep
 
 
+def _least_squares_similarity(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
+    """2x3 similarity transform fitting all points (Umeyama); ios/FaceCore's Aligner does the same."""
+    src, dst = src.astype(np.float64), dst.astype(np.float64)
+    ms, md = src.mean(0), dst.mean(0)
+    p, q = src - ms, dst - md
+    norm = (p ** 2).sum()
+    a = (p * q).sum() / norm
+    b = (p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]).sum() / norm
+    rot = np.array([[a, -b], [b, a]])
+    return np.hstack([rot, (md - rot @ ms)[:, None]])
+
+
 class ArcFace:
-    def __init__(self, path="w600k_r50.onnx"):
+    def __init__(self, path="w600k_r50.onnx", least_squares=False):
+        self.least_squares = least_squares
         self.sess = _session(path)
         self.inp = self.sess.get_inputs()[0].name
 
-    @staticmethod
-    def align(img: np.ndarray, kps: np.ndarray) -> np.ndarray:
-        m, _ = cv2.estimateAffinePartial2D(kps.astype(np.float32), ARCFACE_DST, method=cv2.LMEDS)
+    def align(self, img: np.ndarray, kps: np.ndarray) -> np.ndarray:
+        if self.least_squares:
+            m = _least_squares_similarity(kps, ARCFACE_DST)
+        else:
+            m, _ = cv2.estimateAffinePartial2D(kps.astype(np.float32), ARCFACE_DST, method=cv2.LMEDS)
         return cv2.warpAffine(img, m, (112, 112), borderValue=0.0)
 
     def embed(self, img: np.ndarray, kps: np.ndarray) -> np.ndarray:
@@ -169,7 +184,7 @@ class FaceEngine:
         self.liveness = Liveness()
         # same small models the phone runs, so phone and server templates line up
         self.mobile_detector = SCRFD("det_500m.onnx")
-        self.mobile_recognizer = ArcFace("w600k_mbf.onnx")
+        self.mobile_recognizer = ArcFace("w600k_mbf.onnx", least_squares=True)
 
     def embed_mobile(self, img: np.ndarray) -> np.ndarray | None:
         faces = self.mobile_detector.detect(img)
