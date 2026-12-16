@@ -60,6 +60,9 @@ struct EnrollView: View {
             if result.ok { await model.refreshTemplate() }
         } catch APIError.unauthorized {
             model.needsLogin = true
+        } catch APIError.server(409, let message) {     // an admin enrolled this face in the meantime
+            show("Already enrolled", message)
+            await model.refreshTemplate()
         } catch is CancellationError {
             return      // "Cancel" or leaving the screen: keep the current message and any newer attempt
         } catch {

@@ -144,8 +144,20 @@ def enroll(code: str = Form(...), name: str = Form(...), password: str = Form(""
     return enroll_frames(code, name, [(f.filename, f.file.read()) for f in files], password)
 
 
-def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], password: str = "") -> dict:
-    """Shared by the web admin and the app's self-enrolment. `frames` is [(filename, image bytes)]."""
+@app.post("/api/users/{user_id}/samples")
+def replace_samples(user_id: int, files: list[UploadFile] = File(...)):
+    """Swap all of a person's face samples for new ones. If the new photos are refused, the old samples stay."""
+    with db_lock:
+        user = db.execute("SELECT code, name FROM users WHERE id=?", (user_id,)).fetchone()
+    if user is None:
+        raise HTTPException(404, "That person no longer exists")
+    return enroll_frames(*user, [(f.filename, f.file.read()) for f in files], replace=True)
+
+
+def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], password: str = "",
+                  replace: bool = False) -> dict:
+    """Shared by the web admin and the app's self-enrolment. `frames` is [(filename, image bytes)].
+    `replace` drops the person's earlier samples instead of adding to them."""
     code, name = code.strip(), name.strip()
     if not code or not name:
         raise HTTPException(400, "Username and name are required")
@@ -202,11 +214,16 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
                              (code, name, datetime.now().isoformat(timespec="seconds"),
                               auth.hash_password(password)))
             user_id = cur.lastrowid
+        if replace:
+            db.execute("DELETE FROM embeddings WHERE user_id=?", (user_id,))
         db.executemany("INSERT INTO embeddings(user_id,vec,model) VALUES(?,?,?)",
                        [(user_id, v.tobytes(), "arcface_r50") for v in vecs]
                        + [(user_id, v.tobytes(), "mbf") for v in mobile_vecs])
         db.commit()
         reload_gallery()
+    if replace:
+        return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
+                "message": f"Updated the face of {name} ({code}): {len(vecs)} new photos replaced the old samples."}
     return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
             "message": f"Enrolled {name} ({code}) with {len(vecs)} photos."
                        + (" This account already existed, its password was not changed." if existing and password else "")}

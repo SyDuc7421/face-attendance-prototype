@@ -80,3 +80,50 @@ def test_no_success_without_a_template_for_the_phone(client, monkeypatch):
     assert out["ok"] is False
     assert [f["reason"] for f in out["frames"]] == ["no_face"] * 3
     assert app_module.db.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0] == 0
+
+
+def test_phone_cannot_enroll_again(client):
+    headers = signup(client)
+    assert enroll(client, headers, 1).json()["ok"]
+    version = client.get("/api/me/template", headers=headers).json()["version"]
+
+    assert enroll(client, headers, 3).status_code == 409
+    assert client.get("/api/me/template", headers=headers).json()["version"] == version
+
+
+def replace_samples(client, user_id, person, count=3):
+    files = [("files", (f"{i}.png", frame(person), "image/png")) for i in range(count)]
+    return client.post(f"/api/users/{user_id}/samples", files=files)
+
+
+def check_in(client, person):
+    return client.post("/api/attendance", files={"file": ("f.png", frame(person), "image/png")}).json()["status"]
+
+
+def test_admin_replaces_all_samples(client):
+    web_enroll(client, "ann", 1)
+    token = client.post("/api/auth/login", data={"code": "ann", "password": "ann"}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    before = client.get("/api/me/template", headers=headers).json()["version"]
+
+    assert replace_samples(client, 1, 3, count=4).json()["ok"]
+
+    user = client.get("/api/users").json()[0]
+    assert (user["code"], user["name"], user["samples"]) == ("ann", "An", 4)
+    assert (check_in(client, 1), check_in(client, 3)) == ("unknown", "ok")
+    template = client.get("/api/me/template", headers=headers).json()
+    assert template["version"] > before and len(template["vectors"]) == 4
+    assert client.post("/api/auth/login", data={"code": "ann", "password": "ann"}).status_code == 200
+
+
+@pytest.mark.parametrize("person, count", [(3, 2), (2, 3)])     # too few photos; someone else's face
+def test_failed_replacement_keeps_the_old_samples(client, person, count):
+    web_enroll(client, "ann", 1)
+    web_enroll(client, "bob", 2)
+    assert replace_samples(client, 1, person, count).json()["ok"] is False
+    assert client.get("/api/users").json()[0]["samples"] == 3
+    assert check_in(client, 1) == "ok"
+
+
+def test_replacing_samples_of_an_unknown_user_is_404(client):
+    assert replace_samples(client, 99, 1).status_code == 404

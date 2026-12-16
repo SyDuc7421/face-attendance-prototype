@@ -13,14 +13,12 @@ struct FaceApp: App {
                 } else if model.user?.hasTemplate == false {
                     NavigationStack { EnrollView() }
                 } else {
-                    TabView {
+                    TabView {      // no Enroll tab: only an admin may change an enrolled face (on the web for now)
                         NavigationStack { AttendanceView() }
                             .tabItem { Label("Check in", systemImage: "faceid") }
                         NavigationStack { QueueView() }
                             .tabItem { Label("Offline", systemImage: "tray.and.arrow.up") }
                             .badge(model.pendingCount)
-                        NavigationStack { EnrollView() }
-                            .tabItem { Label("Enroll", systemImage: "person.crop.circle.badge.plus") }
                     }
                 }
             }

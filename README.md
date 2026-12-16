@@ -17,6 +17,7 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 |---|---|---|
 | POST | /api/enroll | form: `code`, `name`, `files[]` (>=3 valid frames). Quality + liveness gated, rejects duplicate faces |
 | POST | /api/attendance | form: `file` (one frame) → `status` = ok / already / unknown / spoof / no_face / too_small, plus bbox, name, similarity, liveness |
+| POST | /api/users/{id}/samples | form: `files[]` (>=3 valid frames). Replaces all of a person's samples; the old ones stay if the new photos are refused |
 | GET | /api/users, DELETE /api/users/{id} | list / remove people |
 | GET | /api/logs | attendance history |
 
@@ -40,6 +41,8 @@ Needs a Mac with Xcode and `brew install xcodegen`.
 Keep the same `TOKEN_SECRET` across restarts, or signed-in phones are logged out. In the app, enter
 `http://<your-mac>.local:8000` (same Wi-Fi). Anywhere outside a local network needs HTTPS.
 Users enrolled before the app existed must enrol again to get offline check-in.
+Once a face is enrolled the app cannot enrol it again: an admin replaces it on the web (Data > Update face).
+Later, accounts with an admin role should be the only ones allowed to re-enrol, in the app too.
 
 Offline, the phone checks liveness and a 1:1 match against the user's own MobileFaceNet template, then the
 server re-checks every entry with ArcFace R50. `MBF_MATCH_THRESHOLD` (0.40) is **provisional**: measure it
@@ -47,7 +50,7 @@ with `.venv/bin/python server/calibrate.py <folder of per-person photos>`.
 
 **Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, identity
 checks at sign-up, a way to change passwords, and authentication on the web admin endpoints
-(`/api/enroll`, `/api/users` are open to anyone who can reach the server).
+(`/api/enroll`, `/api/users`, `/api/users/{id}/samples` are open to anyone who can reach the server).
 
 ## Tests
     uv pip install -r requirements-dev.txt && .venv/bin/python -m pytest     # server

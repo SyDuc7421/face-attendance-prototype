@@ -59,7 +59,7 @@
   .server.down i { background:var(--bad); box-shadow:0 0 0 3px var(--bad-soft); }
 
   main { max-width:1240px; margin:0 auto; padding:24px 20px 56px; }
-  [role=tabpanel][hidden] { display:none; }
+  [role=tabpanel][hidden], .btn[hidden], label.field[hidden] { display:none; }
   .grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr); gap:28px; align-items:start; }
   @media (max-width:920px) { .grid { grid-template-columns:minmax(0,1fr); gap:20px; } }
   .col, .stack { display:flex; flex-direction:column; gap:18px; }
@@ -368,14 +368,15 @@
 
     <div class="stack">
       <div class="card">
-        <div class="card-h"><h2>Person to enroll</h2></div>
+        <div class="card-h"><h2 id="enrTitle">Person to enroll</h2></div>
         <div class="card-b">
           <label class="field"><span>Username</span><input type="text" id="enrCode" placeholder="e.g. an.nguyen" autocomplete="off"></label>
           <label class="field"><span>Full name</span><input type="text" id="enrName" placeholder="e.g. Nguyen Van An" autocomplete="off"></label>
-          <label class="field"><span>Initial password</span><input type="text" id="enrPass" placeholder="For the app; required for a new username" maxlength="72" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <label class="field" id="enrPassField"><span>Initial password</span><input type="text" id="enrPass" placeholder="For the app; required for a new username" maxlength="72" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <div class="actions">
             <button class="btn primary" id="enrSubmit" type="button" disabled>Enroll</button>
             <button class="btn" id="enrClear" type="button">Clear photos</button>
+            <button class="btn" id="enrCancel" type="button" hidden>Cancel update</button>
           </div>
           <div class="note" id="enrMsg" role="status" aria-live="polite">At least 3 usable photos are needed.</div>
           <div class="shots" id="shots"></div>
@@ -459,7 +460,7 @@ function selectTab(name, focus) {
     if (on && focus) b.focus();
   });
   if (name !== "att") stopAtt();
-  if (name !== "enr") closeEnrCam();
+  if (name !== "enr") { closeEnrCam(); if (editing) { setEditing(null); clearShots(); } }
   if (name === "data") loadData();
   if (name === "att") loadToday();
 }
@@ -611,6 +612,16 @@ function renderShots() {
   $("enrSubmit").disabled = shots.length < 3 || busy;
 }
 $("shots").onclick = e => { const i = e.target.dataset.i; if (i != null) { shots.splice(+i, 1); renderShots(); } };
+let editing = null;   // the person whose samples are being replaced, or null when enrolling
+function setEditing(u) {
+  editing = u;
+  $("enrTitle").textContent = u ? "Update face" : "Person to enroll";
+  $("enrSubmit").textContent = u ? "Replace samples" : "Enroll";
+  $("enrCode").value = u ? u.code : ""; $("enrName").value = u ? u.name : ""; $("enrPass").value = "";
+  $("enrCode").readOnly = $("enrName").readOnly = !!u;
+  $("enrPassField").hidden = !!u; $("enrCancel").hidden = !u;
+}
+const readyHint = () => editing ? "Press Replace samples to finish." : "Enter the username and name, then press Enroll.";
 let capToken = 0;   // bumped to cancel a running capture loop
 function closeEnrCam() { capToken++; closeCam(enrVid); enrStage.classList.remove("on", "capturing"); ringReset(); $("enrIdle").hidden = false; $("enrCapture").disabled = true; }
 function note(msg, kind) { const n = $("enrMsg"); n.className = "note " + (kind || ""); n.textContent = msg; }
@@ -682,28 +693,31 @@ $("enrCapture").onclick = async () => {
   }
   $("ring").classList.add("done"); await sleep(700); if (token !== capToken) return;
   enrStage.classList.remove("capturing"); $("enrCapture").disabled = false;
-  note("Capture done. Enter the username and name, then press Enroll.");
+  note("Capture done. " + readyHint());
 };
 $("enrFiles").onchange = e => {
   resetIfDone(); for (const f of e.target.files) shots.push({ blob: f, url: URL.createObjectURL(f) });
-  e.target.value = ""; renderShots(); note("Photos added. Enter the username and name, then press Enroll.");
+  e.target.value = ""; renderShots(); note("Photos added. " + readyHint());
 };
-$("enrClear").onclick = () => { shots = []; renderShots(); document.querySelectorAll("#segs i").forEach(s => s.classList.remove("done")); note("At least 3 usable photos are needed."); };
+function clearShots() { shots = []; renderShots(); document.querySelectorAll("#segs i").forEach(s => s.classList.remove("done")); note("At least 3 usable photos are needed."); }
+$("enrClear").onclick = clearShots;
+$("enrCancel").onclick = () => selectTab("data");
 $("enrSubmit").onclick = async () => {
   const code = $("enrCode").value.trim(), name = $("enrName").value.trim();
   if (!code || !name) { note("Enter both username and name.", "err"); (code ? $("enrName") : $("enrCode")).focus(); return; }
-  const fd = new FormData(); fd.append("code", code); fd.append("name", name); fd.append("password", $("enrPass").value);
+  const target = editing, fd = new FormData();
+  if (!target) { fd.append("code", code); fd.append("name", name); fd.append("password", $("enrPass").value); }
   shots.forEach((s, i) => fd.append("files", s.blob, `shot${i}.jpg`));
-  busy = true; $("enrSubmit").disabled = true; note("Uploading photos…");
+  busy = true; $("enrSubmit").disabled = $("enrCancel").disabled = true; note("Uploading photos…");
   try {
-    const r = await fetch(API + "/api/enroll", { method: "POST", body: fd });
+    const r = await fetch(API + (target ? `/api/users/${target.id}/samples` : "/api/enroll"), { method: "POST", body: fd });
     if (!r.ok) { const t = await r.text(); let m = t || r.status; try { m = JSON.parse(t).detail || m; } catch {} throw new Error(m); }
-    const d = await r.json();
+    const d = await r.json(); if (target !== editing) throw new Error("the form changed while uploading. Check the Data tab for the result.");
     d.frames.forEach((f, i) => { if (shots[i]) { shots[i].state = f.accepted ? "good" : "bad"; shots[i].note = f.accepted ? "OK" : (REASON[f.reason] || f.reason); } });
     renderShots(); note(d.message, d.ok ? "ok" : "err");
-    if (d.ok) { $("enrCode").value = ""; $("enrName").value = ""; $("enrPass").value = ""; }
+    if (d.ok) setEditing(null);
   } catch (e) { note("Could not send: " + e.message, "err"); }
-  busy = false; $("enrSubmit").disabled = shots.length < 3;
+  busy = false; $("enrCancel").disabled = false; $("enrSubmit").disabled = shots.length < 3;
 };
 
 /* ---------- data tab ---------- */
@@ -714,7 +728,7 @@ function renderUsers() {
   $("usersCount").textContent = users.length ? `(${users.length})` : "";
   $("usersBody").innerHTML = rows.map(u => `<tr><td><div class="who-in">${avatar(u.name, u.code)}<span>${esc(u.name)}</span></div></td><td class="mono">${esc(u.code)}</td>
     <td class="num mono">${u.samples}</td><td class="mono">${esc(u.created_at.replace("T", " ").slice(0, 16))}</td>
-    <td class="num"><button class="btn sm danger" type="button" data-del="${u.id}" aria-label="Delete ${esc(u.name)}">Delete</button></td></tr>`).join("")
+    <td class="num"><button class="btn sm" type="button" data-edit="${u.id}" aria-label="Update face of ${esc(u.name)}">Update face</button> <button class="btn sm danger" type="button" data-del="${u.id}" aria-label="Delete ${esc(u.name)}">Delete</button></td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">${users.length ? "No matching results." : "Nobody is enrolled yet. Open the Enroll tab to add the first person."}</td></tr>`;
 }
 async function loadData() {
@@ -727,6 +741,8 @@ async function loadData() {
 }
 $("userSearch").oninput = renderUsers;
 $("usersBody").onclick = async e => {
+  const edit = users.find(x => x.id == e.target.dataset.edit);
+  if (edit) { clearShots(); setEditing(edit); note(`New photos will replace all ${edit.samples} current samples. At least 3 usable photos are needed.`); selectTab("enr", true); return; }
   const id = e.target.dataset.del; if (!id) return;
   const u = users.find(x => x.id == id); if (!confirm(`Delete ${u ? u.name : "this person"} and all of their attendance log?`)) return;
   await fetch(API + "/api/users/" + id, { method: "DELETE" }); loadData(); loadToday();

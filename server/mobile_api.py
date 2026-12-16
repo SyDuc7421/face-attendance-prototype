@@ -90,6 +90,9 @@ def build_router(core) -> APIRouter:
     def enroll(files: list[UploadFile] = File(...), user_id: int = Depends(auth.current_user)):
         with core.db_lock:
             user = session(user_id)["user"]
+        # TODO: once accounts have roles, let an admin enroll a face again here
+        if user["has_template"]:
+            raise HTTPException(409, "Your face is already enrolled. Ask an admin to update it.")
         return core.enroll_frames(user["code"], user["name"], [(f.filename, f.file.read()) for f in files])
 
     @router.get("/api/me/template")
