@@ -15,9 +15,13 @@ final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutp
     private var continuation: AsyncStream<CGImage>.Continuation?
 
     func start() async throws {
-        guard await AVCaptureDevice.requestAccess(for: .video),
-              let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-        else { throw Unavailable() }
+        guard await AVCaptureDevice.requestAccess(for: .video) else { throw Unavailable() }
+        #if targetEnvironment(macCatalyst)
+        let camera = AVCaptureDevice.default(for: .video)     // Mac cameras need not report a position
+        #else
+        let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+        #endif
+        guard let device = camera else { throw Unavailable() }
         if session.inputs.isEmpty {
             session.beginConfiguration()
             session.sessionPreset = .hd1280x720
@@ -30,11 +34,13 @@ final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutp
             session.addInput(input)
             session.addOutput(output)
             if let connection = output.connection(with: .video) {
+                #if !targetEnvironment(macCatalyst)    // Mac frames already arrive upright
                 if #available(iOS 17.0, *) {
                     if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
                 } else if connection.isVideoOrientationSupported {
                     connection.videoOrientation = .portrait
                 }
+                #endif
                 connection.automaticallyAdjustsVideoMirroring = false
                 connection.isVideoMirrored = false
             }

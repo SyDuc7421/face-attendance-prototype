@@ -16,5 +16,13 @@ struct CameraPreview: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: View, context: Context) {}
+    func updateUIView(_ view: View, context: Context) {
+        #if targetEnvironment(macCatalyst)
+        // selfie-style preview; frames used for recognition stay unmirrored
+        if let connection = view.preview.connection, connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = true
+        }
+        #endif
+    }
 }
