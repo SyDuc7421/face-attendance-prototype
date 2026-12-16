@@ -45,7 +45,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.faceattendance
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,6"     # iPhone, Mac
         CODE_SIGN_STYLE: Automatic
         SUPPORTS_MACCATALYST: YES     # run on this Mac with its camera
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
