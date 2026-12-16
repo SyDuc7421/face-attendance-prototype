@@ -29,6 +29,7 @@ Needs a Mac with Xcode and `brew install xcodegen`.
 
     ./download_models.sh && ios/fetch_onnxruntime.sh
     xcodegen --spec ios/App/project.yml && open ios/App/FaceAttendance.xcodeproj   # pick your signing team, run on an iPhone
+    # first time on the phone: Xcode > Settings > Accounts (add your Apple ID), then enable Developer Mode on the iPhone
     cd server && TOKEN_SECRET=$(openssl rand -hex 32) uvicorn app:app --host 0.0.0.0 --port 8000
 
 Keep the same `TOKEN_SECRET` across restarts, or signed-in phones are logged out. In the app, enter
