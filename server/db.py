@@ -1,0 +1,56 @@
+"""SQLite schema, migrations and the embedding gallery."""
+from __future__ import annotations
+
+import sqlite3
+
+import numpy as np
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+    created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS embeddings(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, vec BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS logs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ts TEXT NOT NULL, similarity REAL NOT NULL, liveness REAL NOT NULL);
+"""
+
+# columns added after the first release; applied to old and new databases alike
+NEW_COLUMNS = {
+    "users": {"password_hash": "TEXT"},
+    "embeddings": {"model": "TEXT NOT NULL DEFAULT 'arcface_r50'"},
+    "logs": {
+        "source": "TEXT NOT NULL DEFAULT 'online'",
+        "status": "TEXT NOT NULL DEFAULT 'accepted'",
+        "client_id": "TEXT",
+        "captured_at": "REAL",
+        "reason": "TEXT",
+        "recheck_similarity": "REAL",
+        "recheck_liveness": "REAL",
+        "suspicious_time": "INTEGER NOT NULL DEFAULT 0",
+    },
+}
+
+
+def connect(path: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.executescript(SCHEMA)
+    for table, columns in NEW_COLUMNS.items():
+        have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in columns.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS logs_client_id ON logs(client_id)")
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def load_gallery(conn: sqlite3.Connection, model: str = "arcface_r50") -> tuple[np.ndarray, np.ndarray]:
+    rows = conn.execute("SELECT user_id, vec FROM embeddings WHERE model=?", (model,)).fetchall()
+    if not rows:
+        return np.zeros((0, 512), np.float32), np.zeros((0,), np.int64)
+    return (np.stack([np.frombuffer(r[1], np.float32) for r in rows]),
+            np.array([r[0] for r in rows], np.int64))

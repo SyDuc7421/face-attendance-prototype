@@ -17,6 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import db as database
 from engine import FaceEngine
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -40,32 +41,9 @@ gallery_uid = np.zeros((0,), np.int64)
 user_names: dict[int, tuple[str, str]] = {}   # id -> (code, name)
 
 
-def init_db() -> None:
-    global db
-    db = sqlite3.connect(DB_PATH, check_same_thread=False)
-    db.executescript("""
-    CREATE TABLE IF NOT EXISTS users(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
-        created_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS embeddings(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, vec BLOB NOT NULL);
-    CREATE TABLE IF NOT EXISTS logs(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        ts TEXT NOT NULL, similarity REAL NOT NULL, liveness REAL NOT NULL);
-    PRAGMA foreign_keys=ON;
-    """)
-    db.commit()
-
-
 def reload_gallery() -> None:
     global gallery_vecs, gallery_uid, user_names
-    rows = db.execute("SELECT user_id, vec FROM embeddings").fetchall()
-    if rows:
-        gallery_vecs = np.stack([np.frombuffer(r[1], np.float32) for r in rows])
-        gallery_uid = np.array([r[0] for r in rows], np.int64)
-    else:
-        gallery_vecs, gallery_uid = np.zeros((0, 512), np.float32), np.zeros((0,), np.int64)
+    gallery_vecs, gallery_uid = database.load_gallery(db)
     user_names = {r[0]: (r[1], r[2]) for r in db.execute("SELECT id, code, name FROM users")}
 
 
@@ -80,8 +58,8 @@ def match(vec: np.ndarray) -> tuple[int | None, float]:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global engine
-    init_db()
+    global engine, db
+    db = database.connect(DB_PATH)
     reload_gallery()
     engine = FaceEngine()
     engine.detector.detect(np.zeros((480, 640, 3), np.uint8))   # warm-up
@@ -213,7 +191,7 @@ def attendance(file: UploadFile = File(...)):
         out.update(user_id=uid, code=code, name=name)
         now = datetime.now()
         with db_lock:
-            last = db.execute("SELECT ts FROM logs WHERE user_id=? ORDER BY id DESC LIMIT 1",
+            last = db.execute("SELECT ts FROM logs WHERE user_id=? AND status='accepted' ORDER BY ts DESC LIMIT 1",
                               (uid,)).fetchone()
             if last and (now - datetime.fromisoformat(last[0])).total_seconds() < COOLDOWN_SEC:
                 out["status"] = "already"
@@ -252,7 +230,8 @@ def logs(limit: int = 100):
     with db_lock:
         rows = db.execute("""SELECT l.id,u.code,u.name,l.ts,l.similarity,l.liveness
                              FROM logs l JOIN users u ON u.id=l.user_id
-                             ORDER BY l.id DESC LIMIT ?""", (limit,)).fetchall()
+                             WHERE l.status='accepted'
+                             ORDER BY l.ts DESC, l.id DESC LIMIT ?""", (limit,)).fetchall()
     return [{"id": r[0], "code": r[1], "name": r[2], "ts": r[3],
              "similarity": round(r[4], 3), "liveness": round(r[5], 3)} for r in rows]
 
