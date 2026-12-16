@@ -22,7 +22,9 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 
 ## Accounts (iOS app)
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
-return 503. People enrolled from the web get a password equal to their code — **change this before any real use**.
+return 503. Accounts are identified by a username (3-32 characters: letters, numbers, `.` `_` `-`; case is ignored),
+sent as the `code` field. People enrolled before this rule keep their old code as username.
+People enrolled from the web get a password equal to their username — **change this before any real use**.
 
 ## iOS app
 Needs a Mac with Xcode and `brew install xcodegen`.

@@ -15,12 +15,12 @@ struct FaceApp: App {
                 } else {
                     TabView {
                         NavigationStack { AttendanceView() }
-                            .tabItem { Label("Điểm danh", systemImage: "faceid") }
+                            .tabItem { Label("Check in", systemImage: "faceid") }
                         NavigationStack { QueueView() }
-                            .tabItem { Label("Lượt offline", systemImage: "tray.and.arrow.up") }
+                            .tabItem { Label("Offline", systemImage: "tray.and.arrow.up") }
                             .badge(model.pendingCount)
                         NavigationStack { EnrollView() }
-                            .tabItem { Label("Đăng ký", systemImage: "person.crop.circle.badge.plus") }
+                            .tabItem { Label("Enroll", systemImage: "person.crop.circle.badge.plus") }
                     }
                 }
             }

@@ -4,7 +4,7 @@ import SwiftUI
 struct AttendanceView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var camera = CameraController()
-    @State private var result = "Nhìn vào camera rồi nhấn Điểm danh"
+    @State private var result = "Look at the camera, then tap Check in"
     @State private var tint = Color.primary
     @State private var busy = false
     @State private var cameraReady = false      // without frames a check-in would wait forever
@@ -16,12 +16,12 @@ struct AttendanceView: View {
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 24))
             Text(result).font(.headline).foregroundStyle(tint).multilineTextAlignment(.center)
-            Button("Điểm danh") { busy = true }
+            Button("Check in") { busy = true }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy || !cameraReady)
         }
         .padding()
-        .navigationTitle("Điểm danh")
+        .navigationTitle("Check in")
         .toolbar { SignOutButton() }
         .task {
             do {
@@ -40,7 +40,7 @@ struct AttendanceView: View {
     }
 
     private func checkIn() async {
-        show("Đang kiểm tra…", .primary)
+        show("Checking…", .primary)
         for await frame in camera.frames() {
             do {
                 let outcome = try await model.checkIn(frame)
@@ -58,22 +58,22 @@ struct AttendanceView: View {
         switch outcome {
         case .online(let server):
             switch server.status {
-            case "ok": show("Đã điểm danh: \(server.name ?? "")", .green)
-            case "already": show("Bạn đã điểm danh gần đây", .orange)
+            case "ok": show("Checked in: \(server.name ?? "")", .green)
+            case "already": show("You already checked in recently", .orange)
             default: show(reasonText(server.status), .red)
             }
         case .queued:
-            show("Đã ghi trên máy, sẽ gửi khi có mạng", .orange)
+            show("Saved on this device, will be sent when online", .orange)
         case .rejected(let reason):
             switch reason {
             case .noFace: show(reasonText("no_face"), .red)
-            case .multipleFaces: show("Chỉ một người trong khung hình", .red)
+            case .multipleFaces: show("Only one person in the frame", .red)
             case .tooSmall: show(reasonText("too_small"), .red)
-            case .blurry: show("Ảnh bị mờ, giữ máy chắc hơn", .red)
+            case .blurry: show("Blurry image, hold still", .red)
             case .spoof: show(reasonText("spoof"), .red)
             case .mismatch: show(reasonText("mismatch"), .red)
-            case .cooldown: show("Bạn đã điểm danh gần đây", .orange)
-            case .noTemplate: show("Chưa tải được mẫu khuôn mặt, cần kết nối mạng một lần", .red)
+            case .cooldown: show("You already checked in recently", .orange)
+            case .noTemplate: show("No face template yet, connect to the network once", .red)
             }
         }
     }
@@ -82,11 +82,11 @@ struct AttendanceView: View {
 /// Text for the server's status / reason codes.
 func reasonText(_ code: String) -> String {
     switch code {
-    case "no_face": return "Không thấy khuôn mặt"
-    case "too_small": return "Lại gần camera hơn"
-    case "spoof": return "Nghi ngờ ảnh giả"
-    case "mismatch": return "Khuôn mặt không khớp"
-    case "bad_image", "bad_item": return "Dữ liệu lượt này bị lỗi"
+    case "no_face": return "No face found"
+    case "too_small": return "Move closer to the camera"
+    case "spoof": return "Possible fake face"
+    case "mismatch": return "Face does not match"
+    case "bad_image", "bad_item": return "This entry is corrupted"
     default: return code
     }
 }
@@ -97,7 +97,7 @@ struct StatusBar: View {
     var body: some View {
         HStack {
             Circle().fill(model.online ? .green : .orange).frame(width: 10, height: 10)
-            Text(model.online ? "Online" : "Offline · \(model.pendingCount) lượt chờ gửi")
+            Text(model.online ? "Online" : "Offline · \(model.pendingCount) waiting to send")
             Spacer()
         }
         .font(.subheadline)

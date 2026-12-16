@@ -48,6 +48,12 @@ def connect(path: str) -> sqlite3.Connection:
     return conn
 
 
+def find_user(conn: sqlite3.Connection, username: str) -> tuple[int, str, str | None] | None:
+    """(id, username, password hash). Case is ignored, but an exact match wins for old look-alike codes."""
+    return conn.execute("""SELECT id, code, password_hash FROM users WHERE code=? COLLATE NOCASE
+                           ORDER BY code=? DESC LIMIT 1""", (username, username)).fetchone()
+
+
 def load_gallery(conn: sqlite3.Connection, model: str = "arcface_r50") -> tuple[np.ndarray, np.ndarray]:
     rows = conn.execute("SELECT user_id, vec FROM embeddings WHERE model=?", (model,)).fetchall()
     if not rows:

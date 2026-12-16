@@ -5,7 +5,7 @@ import SwiftUI
 struct EnrollView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var camera = CameraController()
-    @State private var cue = "Nhấn Bắt đầu để đăng ký khuôn mặt"
+    @State private var cue = "Tap Start to enroll your face"
     @State private var taken = 0
     @State private var running = false
     @State private var attempt = 0
@@ -17,14 +17,14 @@ struct EnrollView: View {
                 .clipShape(Ellipse())
             ProgressView(value: Double(taken), total: Double(PoseGuide.cues.count))
             Text(cue).font(.headline).multilineTextAlignment(.center)
-            Button(running ? "Huỷ" : "Bắt đầu") {
+            Button(running ? "Cancel" : "Start") {
                 running.toggle()
-                if running { attempt += 1 } else { cue = "Đã huỷ" }
+                if running { attempt += 1 } else { cue = "Cancelled" }
             }
             .buttonStyle(.borderedProminent)
         }
         .padding()
-        .navigationTitle("Đăng ký khuôn mặt")
+        .navigationTitle("Enroll face")
         .toolbar { SignOutButton() }
         .task(id: running ? attempt : 0) { if running { await enroll() } }
         .onDisappear { running = false; camera.stop() }
@@ -40,13 +40,13 @@ struct EnrollView: View {
                 let pipeline = model.pipeline
                 let found = try await Task.detached { try pipeline.analyze(BGRImage(cgImage: frame)) }.value
                 if Task.isCancelled { return }
-                if found.faces > 1 { cue = "Chỉ một người trong khung hình"; continue }
+                if found.faces > 1 { cue = "Only one person in the frame"; continue }
                 let step = guide.feed(found.face, imageSize: CGSize(width: frame.width, height: frame.height))
                 switch step {
-                case .noFace: cue = "Chưa thấy mặt, hãy vào khung hình"
-                case .tooSmall: cue = "Lại gần camera hơn"
+                case .noFace: cue = "No face yet, move into the frame"
+                case .tooSmall: cue = "Move closer to the camera"
                 case .adjust(let i): cue = "\(i + 1)/6 · \(PoseGuide.cues[i])"
-                case .hold(let i): cue = "\(i + 1)/6 · \(PoseGuide.cues[i]) · giữ yên…"
+                case .hold(let i): cue = "\(i + 1)/6 · \(PoseGuide.cues[i]) · hold still…"
                 case .capture:
                     photos.append(frame.jpeg)
                     taken = photos.count
@@ -57,7 +57,7 @@ struct EnrollView: View {
             }
             if Task.isCancelled { return }
             camera.stop()
-            cue = "Đang gửi ảnh lên server…"
+            cue = "Uploading photos…"
             let result = try await model.api.enroll(frames: photos)
             cue = result.message
             if result.ok { await model.refreshTemplate() }
@@ -75,14 +75,14 @@ struct SignOutButton: View {
     @State private var confirming = false
 
     var body: some View {
-        Button("Đăng xuất") {
+        Button("Sign out") {
             if model.pendingCount > 0 { confirming = true } else { model.signOut() }
         }
-        .confirmationDialog("Còn \(model.pendingCount) lượt chưa gửi", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Xoá và đăng xuất", role: .destructive) { model.signOut() }
-            Button("Huỷ", role: .cancel) {}
+        .confirmationDialog("\(model.pendingCount) entries not sent yet", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Delete and sign out", role: .destructive) { model.signOut() }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Đăng xuất sẽ xoá vĩnh viễn các lượt điểm danh chưa gửi lên server.")
+            Text("Signing out permanently deletes check-ins that have not reached the server.")
         }
     }
 }

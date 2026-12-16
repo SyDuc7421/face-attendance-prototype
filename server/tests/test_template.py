@@ -12,7 +12,7 @@ def secret(monkeypatch):
     monkeypatch.setenv("TOKEN_SECRET", "test-secret")
 
 
-def signup(client, code="a"):
+def signup(client, code="ann"):
     token = client.post("/api/auth/signup", data={"code": code, "name": "An", "password": "pw123456"}).json()["token"]
     return {"Authorization": f"Bearer {token}"}
 
@@ -38,7 +38,7 @@ def test_me_enroll_then_template(client):
 
 
 def test_web_enroll_also_stores_mobile_vectors(client):
-    web_enroll(client, "a", 1)
+    web_enroll(client, "ann", 1)
     rows = dict(app_module.db.execute("SELECT model, COUNT(*) FROM embeddings GROUP BY model").fetchall())
     assert rows == {"arcface_r50": 3, "mbf": 3}
 
@@ -67,5 +67,5 @@ def test_user_with_only_old_vectors_has_no_template(client):
 
 
 def test_user_list_counts_each_photo_once(client):
-    web_enroll(client, "a", 1)
+    web_enroll(client, "ann", 1)
     assert client.get("/api/users").json()[0]["samples"] == 3

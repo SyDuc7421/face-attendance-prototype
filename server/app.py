@@ -18,6 +18,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import auth
 import db as database
 import mobile_api
 from engine import FaceEngine
@@ -79,7 +80,7 @@ app.include_router(mobile_api.build_router(sys.modules[__name__]))
 def decode(upload_bytes: bytes) -> np.ndarray:
     img = cv2.imdecode(np.frombuffer(upload_bytes, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
-        raise HTTPException(400, "Không đọc được ảnh")
+        raise HTTPException(400, "Could not read the image")
     return img
 
 
@@ -145,7 +146,7 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
     """Shared by the web admin and the app's self-enrolment. `frames` is [(filename, image bytes)]."""
     code, name = code.strip(), name.strip()
     if not code or not name:
-        raise HTTPException(400, "Thiếu mã hoặc tên")
+        raise HTTPException(400, "Username and name are required")
     results, vecs, mobile_vecs = [], [], []
     for filename, data in frames:
         img = decode(data)
@@ -163,7 +164,7 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
             r.update(accepted=True, bbox=bbox_json(face))
         results.append(r)
     if len(vecs) < 3:
-        return {"ok": False, "message": f"Chỉ có {len(vecs)} ảnh hợp lệ, cần tối thiểu 3 ảnh.",
+        return {"ok": False, "message": f"Only {len(vecs)} usable photos, at least 3 are needed.",
                 "frames": results}
 
     # reject if the face already belongs to someone else
@@ -171,11 +172,15 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
     mean /= np.linalg.norm(mean)
     uid, sim = match(mean)
     with db_lock:
-        existing = db.execute("SELECT id FROM users WHERE code=?", (code,)).fetchone()
+        existing = database.find_user(db, code)
+        if existing:
+            code = existing[1]      # keep the account's own spelling
+        else:
+            auth.require_valid_username(code)
         if uid is not None and sim >= DUP_THRESHOLD and (existing is None or existing[0] != uid):
             c, n_ = user_names[uid]
             return {"ok": False, "frames": results,
-                    "message": f"Khuôn mặt này đã được đăng ký cho {n_} ({c}), similarity {sim:.2f}."}
+                    "message": f"This face is already enrolled as {n_} ({c}), similarity {sim:.2f}."}
         if existing:
             user_id = existing[0]
             db.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
@@ -190,7 +195,7 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
         db.commit()
         reload_gallery()
     return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
-            "message": f"Đã đăng ký {name} ({code}) với {len(vecs)} ảnh."}
+            "message": f"Enrolled {name} ({code}) with {len(vecs)} photos."}
 
 
 @app.post("/api/attendance")

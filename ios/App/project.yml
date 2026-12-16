@@ -32,13 +32,13 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Điểm danh
+        CFBundleDisplayName: Face Check-in
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: Dùng camera để đăng ký khuôn mặt và điểm danh.
+        NSCameraUsageDescription: The camera is used to enroll your face and check in.
         BGTaskSchedulerPermittedIdentifiers: [local.faceattendance.sync]
         UIBackgroundModes: [fetch]
-        NSLocalNetworkUsageDescription: Kết nối tới server điểm danh trong mạng nội bộ.
+        NSLocalNetworkUsageDescription: Connects to the attendance server on your local network.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:

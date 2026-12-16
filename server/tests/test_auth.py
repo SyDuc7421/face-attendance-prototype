@@ -15,11 +15,11 @@ def secret(monkeypatch):
     monkeypatch.setenv("TOKEN_SECRET", "test-secret")
 
 
-def signup(client, code="a", password="pw123456"):
+def signup(client, code="ann", password="pw123456"):
     return client.post("/api/auth/signup", data={"code": code, "name": "An", "password": password})
 
 
-def login(client, code="a", password="pw123456"):
+def login(client, code="ann", password="pw123456"):
     return client.post("/api/auth/login", data={"code": code, "password": password})
 
 
@@ -34,7 +34,7 @@ def whoami(client, token):
 def test_signup_then_login(client):
     assert signup(client).status_code == 200
     body = login(client).json()
-    assert body["user"] == {"id": 1, "code": "a", "name": "An", "has_template": False}
+    assert body["user"] == {"id": 1, "code": "ann", "name": "An", "has_template": False}
     assert whoami(client, body["token"]).status_code == 200
 
 
@@ -65,9 +65,9 @@ def test_deleted_user_token_is_401(client):
 
 
 def test_without_secret_auth_is_503_and_web_still_works(client, monkeypatch):
-    web_enroll(client, "a", 1)
+    web_enroll(client, "ann", 1)
     monkeypatch.delenv("TOKEN_SECRET")
-    assert login(client, password="a").status_code == 503
+    assert login(client, password="ann").status_code == 503
     out = client.post("/api/attendance", files={"file": ("f.png", frame(1), "image/png")})
     assert out.status_code == 200
 
@@ -93,7 +93,6 @@ def test_preexisting_user_gets_default_password_at_startup(tmp_path, monkeypatch
 def test_password_over_bcrypt_limit_is_400_not_500(client):
     assert signup(client, password="x" * 73).status_code == 400
     assert login(client, password="x" * 73).status_code == 401
-    assert web_enroll(client, "c" * 80, 2)["ok"]
 
 
 def test_concurrent_requests_stay_signed_in(client):

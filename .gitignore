@@ -15,3 +15,4 @@ ios/FaceCore/Vendor/
 ios/App/Info.plist
 ios/App/FaceAttendance.entitlements
 ios/App/Signing.local.xcconfig
+.DS_Store

@@ -10,6 +10,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 import auth
+import db as database
 
 MAX_BATCH = 20
 CLOCK_TOLERANCE = 120   # seconds of wall-clock drift before an offline entry is flagged
@@ -57,12 +58,13 @@ def build_router(core) -> APIRouter:
         auth.secret()
         code, name = code.strip(), name.strip()
         if not code or not name or not password:
-            raise HTTPException(400, "Thiếu mã, tên hoặc mật khẩu")
+            raise HTTPException(400, "Username, name and password are required")
+        auth.require_valid_username(code)
         if len(password.encode()) > auth.MAX_PASSWORD_BYTES:
-            raise HTTPException(400, "Mật khẩu quá dài")
+            raise HTTPException(400, "Password is too long")
         with core.db_lock:
-            if core.db.execute("SELECT 1 FROM users WHERE code=?", (code,)).fetchone():
-                raise HTTPException(409, "Mã này đã có tài khoản")
+            if database.find_user(core.db, code):
+                raise HTTPException(409, "That username is already taken")
             user_id = core.db.execute(
                 "INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
                 (code, name, datetime.now().isoformat(timespec="seconds"),
@@ -75,10 +77,9 @@ def build_router(core) -> APIRouter:
     def login(code: str = Form(...), password: str = Form(...)):
         auth.secret()
         with core.db_lock:
-            row = core.db.execute("SELECT id, password_hash FROM users WHERE code=?",
-                                  (code.strip(),)).fetchone()
-            if not row or not auth.check_password(password, row[1]):
-                raise HTTPException(401, "Sai mã hoặc mật khẩu")
+            row = database.find_user(core.db, code.strip())
+            if not row or not auth.check_password(password, row[2]):
+                raise HTTPException(401, "Wrong username or password")
             return session(row[0])
 
     @router.get("/api/auth/me")
@@ -191,9 +192,9 @@ def build_router(core) -> APIRouter:
         except (ValueError, KeyError, TypeError):
             well_formed = False
         if not well_formed:
-            raise HTTPException(400, "items không hợp lệ")
+            raise HTTPException(400, "Invalid items")
         if len(entries) > MAX_BATCH:
-            raise HTTPException(413, f"Tối đa {MAX_BATCH} lượt mỗi lần")
+            raise HTTPException(413, f"At most {MAX_BATCH} entries per request")
         images = {f.filename: f.file.read() for f in frames}
         results, now = [], time.time()
         for item in entries:

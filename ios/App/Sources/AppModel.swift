@@ -37,7 +37,7 @@ final class AppModel: ObservableObject {
             queue = try OfflineQueue(dbURL: support.appendingPathComponent("queue.sqlite"), secrets: secrets)
             pipeline = try FacePipeline(modelDir: Bundle.main.resourceURL!, useCoreML: true)
         } catch {
-            fatalError("Không khởi động được: \(error)")    // broken install: models or storage missing
+            fatalError("Could not start: \(error)")    // broken install: models or storage missing
         }
         reload()
         connectivity.start { [weak self] available in
@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
     }
 
     func signIn(code: String, name: String?, password: String) async throws {
-        guard let url = URL(string: serverURL), url.host != nil else { throw APIError.server(0, "Địa chỉ server không hợp lệ") }
+        guard let url = URL(string: serverURL), url.host != nil else { throw APIError.server(0, "Invalid server address") }
         api = APIClient(baseURL: url, store: secrets)
         services = nil
         UserDefaults.standard.set(serverURL, forKey: "serverURL")

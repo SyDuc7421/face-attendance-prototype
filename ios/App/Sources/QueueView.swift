@@ -9,7 +9,7 @@ struct QueueView: View {
         List {
             Section {
                 StatusBar()
-                Button("Gửi ngay") { Task { await model.sync() } }.disabled(model.pendingCount == 0)
+                Button("Send now") { Task { await model.sync() } }.disabled(model.pendingCount == 0)
             } footer: {
                 Text(model.syncMessage).foregroundStyle(.red)
             }
@@ -20,16 +20,16 @@ struct QueueView: View {
                 }
             }
         }
-        .navigationTitle("Lượt offline")
+        .navigationTitle("Offline check-ins")
         .onAppear { model.reload() }
     }
 
     private func label(_ entry: HistoryEntry) -> String {
         switch entry.status {
-        case nil: return "Đang chờ gửi"
-        case "accepted": return "Đã được ghi nhận"
-        case "already", "duplicate": return "Trùng với lượt đã ghi"
-        default: return "Bị từ chối: \(reasonText(entry.reason ?? ""))"
+        case nil: return "Waiting to send"
+        case "accepted": return "Recorded"
+        case "already", "duplicate": return "Duplicate of a recorded check-in"
+        default: return "Rejected: \(reasonText(entry.reason ?? ""))"
         }
     }
 }

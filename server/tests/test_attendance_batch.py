@@ -17,9 +17,9 @@ def secret(monkeypatch):
 @pytest.fixture
 def headers(client):
     """User 'a' (person 1) enrolled, plus user 'b' (person 2)."""
-    web_enroll(client, "a", 1)
-    web_enroll(client, "b", 2)
-    token = client.post("/api/auth/login", data={"code": "a", "password": "a"}).json()["token"]
+    web_enroll(client, "ann", 1)
+    web_enroll(client, "bob", 2)
+    token = client.post("/api/auth/login", data={"code": "ann", "password": "ann"}).json()["token"]
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -52,7 +52,7 @@ def online(client, headers, image):
 def test_online_is_one_to_one(client, headers):
     assert online(client, headers, frame(2))["status"] == "mismatch"
     out = online(client, headers, frame(1))
-    assert (out["status"], out["code"]) == ("ok", "a")
+    assert (out["status"], out["code"]) == ("ok", "ann")
     assert online(client, headers, frame(1))["status"] == "already"
     assert online(client, headers, frame(0))["status"] == "no_face"
     assert online(client, headers, frame(1, liveness=0.1))["status"] == "spoof"
@@ -140,7 +140,7 @@ def test_more_than_20_items_is_413(client, headers):
 def test_client_id_of_another_user_is_rejected(client, headers):
     it = item()
     send(client, headers, [it])
-    token = client.post("/api/auth/login", data={"code": "b", "password": "b"}).json()["token"]
+    token = client.post("/api/auth/login", data={"code": "bob", "password": "bob"}).json()["token"]
     r = send(client, {"Authorization": f"Bearer {token}"}, [it], [frame(2)])
     assert [s for s, _ in statuses(r)] == ["rejected"]
     assert count_logs() == 1

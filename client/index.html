@@ -370,7 +370,7 @@
       <div class="card">
         <div class="card-h"><h2>Thông tin người đăng ký</h2></div>
         <div class="card-b">
-          <label class="field"><span>Mã sinh viên / nhân viên</span><input type="text" id="enrCode" placeholder="VD: SV001" autocomplete="off"></label>
+          <label class="field"><span>Tên đăng nhập</span><input type="text" id="enrCode" placeholder="VD: an.nguyen" autocomplete="off"></label>
           <label class="field"><span>Họ và tên</span><input type="text" id="enrName" placeholder="VD: Nguyễn Văn An" autocomplete="off"></label>
           <div class="actions">
             <button class="btn primary" id="enrSubmit" type="button" disabled>Đăng ký</button>
@@ -398,9 +398,9 @@
   <div class="data-stack">
     <div class="card">
       <div class="card-h"><h2>Người đã đăng ký <span class="sub" id="usersCount"></span></h2>
-        <input class="search" type="search" id="userSearch" placeholder="Tìm theo tên hoặc mã" aria-label="Tìm người đã đăng ký"></div>
+        <input class="search" type="search" id="userSearch" placeholder="Tìm theo họ tên hoặc tên đăng nhập" aria-label="Tìm người đã đăng ký"></div>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Họ tên</th><th>Mã</th><th class="num">Số ảnh mẫu</th><th>Ngày đăng ký</th><th><span class="sr">Thao tác</span></th></tr></thead>
+        <thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th class="num">Số ảnh mẫu</th><th>Ngày đăng ký</th><th><span class="sr">Thao tác</span></th></tr></thead>
         <tbody id="usersBody"></tbody></table></div>
     </div>
     <div class="card">
@@ -408,7 +408,7 @@
         <div class="actions"><button class="btn sm" id="logsRefresh" type="button">Làm mới</button>
           <button class="btn sm" id="logsCsv" type="button">Xuất CSV</button></div></div>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Thời gian</th><th>Họ tên</th><th>Mã</th><th class="num">Độ giống</th><th class="num">Liveness</th></tr></thead>
+        <thead><tr><th>Thời gian</th><th>Họ tên</th><th>Tên đăng nhập</th><th class="num">Độ giống</th><th class="num">Liveness</th></tr></thead>
         <tbody id="logsBody"></tbody></table></div>
     </div>
   </div>
@@ -681,16 +681,16 @@ $("enrCapture").onclick = async () => {
   }
   $("ring").classList.add("done"); await sleep(700); if (token !== capToken) return;
   enrStage.classList.remove("capturing"); $("enrCapture").disabled = false;
-  note("Đã chụp xong. Nhập mã và họ tên rồi bấm Đăng ký.");
+  note("Đã chụp xong. Nhập tên đăng nhập và họ tên rồi bấm Đăng ký.");
 };
 $("enrFiles").onchange = e => {
   resetIfDone(); for (const f of e.target.files) shots.push({ blob: f, url: URL.createObjectURL(f) });
-  e.target.value = ""; renderShots(); note("Đã thêm ảnh. Nhập mã và họ tên rồi bấm Đăng ký.");
+  e.target.value = ""; renderShots(); note("Đã thêm ảnh. Nhập tên đăng nhập và họ tên rồi bấm Đăng ký.");
 };
 $("enrClear").onclick = () => { shots = []; renderShots(); document.querySelectorAll("#segs i").forEach(s => s.classList.remove("done")); note("Cần ít nhất 3 ảnh hợp lệ."); };
 $("enrSubmit").onclick = async () => {
   const code = $("enrCode").value.trim(), name = $("enrName").value.trim();
-  if (!code || !name) { note("Hãy nhập cả mã và họ tên.", "err"); (code ? $("enrName") : $("enrCode")).focus(); return; }
+  if (!code || !name) { note("Hãy nhập cả tên đăng nhập và họ tên.", "err"); (code ? $("enrName") : $("enrCode")).focus(); return; }
   const fd = new FormData(); fd.append("code", code); fd.append("name", name);
   shots.forEach((s, i) => fd.append("files", s.blob, `shot${i}.jpg`));
   busy = true; $("enrSubmit").disabled = true; note("Đang gửi ảnh lên server…");
@@ -733,7 +733,7 @@ $("usersBody").onclick = async e => {
 $("logsRefresh").onclick = loadData;
 $("logsCsv").onclick = () => {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = "﻿" + [["Thời gian", "Mã", "Họ tên", "Độ giống", "Liveness"], ...logs.map(l => [l.ts.replace("T", " "), l.code, l.name, l.similarity, l.liveness])].map(r => r.map(q).join(",")).join("\r\n");
+  const csv = "﻿" + [["Thời gian", "Tên đăng nhập", "Họ tên", "Độ giống", "Liveness"], ...logs.map(l => [l.ts.replace("T", " "), l.code, l.name, l.similarity, l.liveness])].map(r => r.map(q).join(",")).join("\r\n");
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: `nhat-ky-diem-danh-${ymd(new Date())}.csv` });
   a.click(); URL.revokeObjectURL(a.href);
 };

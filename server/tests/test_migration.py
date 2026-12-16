@@ -47,7 +47,7 @@ def test_gallery_ignores_mbf(tmp_path):
 
 
 def test_rejected_log_does_not_trigger_cooldown(client):
-    assert web_enroll(client, "a", 1)["ok"]
+    assert web_enroll(client, "ann", 1)["ok"]
     app_module.db.execute(
         "INSERT INTO logs(user_id,ts,similarity,liveness,status) VALUES(1,?,0.1,0.9,'rejected')",
         (datetime.now().isoformat(timespec="seconds"),))

@@ -10,8 +10,8 @@ public struct PoseGuide {
         case done
     }
 
-    public static let cues = ["Nhìn thẳng vào camera", "Xoay mặt sang trái", "Xoay mặt sang phải",
-                              "Ngẩng nhẹ lên", "Cúi nhẹ xuống", "Nhìn thẳng lần nữa"]
+    public static let cues = ["Look straight at the camera", "Turn your face left", "Turn your face right",
+                              "Tilt up slightly", "Tilt down slightly", "Look straight again"]
     static let yawFront: Float = 0.12, yawTurn: Float = 0.22, pitchDelta: Float = 0.09
     static let holdFrames = 3
     static let minSize: CGFloat = 0.15

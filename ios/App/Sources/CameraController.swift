@@ -6,7 +6,7 @@ import UIKit
 // @unchecked: continuation is only touched on `queue`.
 final class CameraController: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     struct Unavailable: LocalizedError {
-        var errorDescription: String? { "Không mở được camera. Kiểm tra quyền truy cập trong Cài đặt." }
+        var errorDescription: String? { "Could not open the camera. Check camera access in Settings." }
     }
 
     let session = AVCaptureSession()

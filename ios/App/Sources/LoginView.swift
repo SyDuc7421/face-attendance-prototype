@@ -14,21 +14,25 @@ struct LoginView: View {
         NavigationStack {
             Form {
                 Section("Server") {
-                    TextField("http://ten-may.local:8000", text: $model.serverURL)
+                    TextField("http://your-mac.local:8000", text: $model.serverURL)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 Section {
-                    TextField("Mã", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if creating { TextField("Họ tên", text: $name) }
-                    SecureField("Mật khẩu", text: $password)
+                    TextField("Username", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if creating { TextField("Full name", text: $name) }
+                    SecureField("Password", text: $password)
                 } footer: {
-                    Text(message).foregroundStyle(.red)
+                    if message.isEmpty && creating {
+                        Text("Username: 3-32 characters, letters, numbers, . _ -")
+                    } else {
+                        Text(message).foregroundStyle(.red)
+                    }
                 }
-                Button(creating ? "Tạo tài khoản" : "Đăng nhập", action: submit)
+                Button(creating ? "Create account" : "Sign in", action: submit)
                     .disabled(busy || code.isEmpty || password.isEmpty || (creating && name.isEmpty))
-                Button(creating ? "Đã có tài khoản" : "Tạo tài khoản mới") { creating.toggle(); message = "" }
+                Button(creating ? "I have an account" : "Create a new account") { creating.toggle(); message = "" }
             }
-            .navigationTitle(model.needsLogin ? "Đăng nhập lại" : "Điểm danh")
+            .navigationTitle(model.needsLogin ? "Sign in again" : "Face check-in")
         }
     }
 
@@ -48,9 +52,9 @@ struct LoginView: View {
 
 func describe(_ error: Error) -> String {
     switch error as? APIError {
-    case .unauthorized: return "Sai mã hoặc mật khẩu"
-    case .offline: return "Không kết nối được server"
-    case .noTemplate: return "Chưa có mẫu khuôn mặt"
+    case .unauthorized: return "Wrong username or password"
+    case .offline: return "Cannot reach the server"
+    case .noTemplate: return "No face template yet"
     case .server(_, let detail): return detail
     case nil: return error.localizedDescription
     }
