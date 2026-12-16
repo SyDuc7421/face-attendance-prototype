@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Điểm danh khuôn mặt</title>
+<title>Face check-in</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -250,18 +250,18 @@
 
 <header>
   <div class="bar">
-    <div class="brand"><svg><use href="#i-face"/></svg>Điểm danh khuôn mặt</div>
-    <div role="tablist" aria-label="Chức năng">
-      <button role="tab" id="t-att" aria-controls="p-att" aria-selected="true">Điểm danh</button>
-      <button role="tab" id="t-enr" aria-controls="p-enr" aria-selected="false" tabindex="-1">Đăng ký</button>
-      <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Dữ liệu</button>
+    <div class="brand"><svg><use href="#i-face"/></svg>Face check-in</div>
+    <div role="tablist" aria-label="Sections">
+      <button role="tab" id="t-att" aria-controls="p-att" aria-selected="true">Check in</button>
+      <button role="tab" id="t-enr" aria-controls="p-enr" aria-selected="false" tabindex="-1">Enroll</button>
+      <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Data</button>
     </div>
-    <div class="server" id="server"><i></i><span id="serverTxt">Đang kết nối server…</span></div>
+    <div class="server" id="server"><i></i><span id="serverTxt">Connecting to server…</span></div>
   </div>
 </header>
 
 <main>
-<!-- =================== ĐIỂM DANH =================== -->
+<!-- =================== CHECK IN =================== -->
 <section role="tabpanel" id="p-att" aria-labelledby="t-att">
   <div class="grid">
     <div class="col">
@@ -270,18 +270,18 @@
         <img class="still" id="attStill" alt="" hidden>
         <canvas id="attOverlay"></canvas>
         <i class="vf"></i>
-        <span class="live-tag"><i></i>Trực tiếp</span>
+        <span class="live-tag"><i></i>Live</span>
         <div class="stamp" id="attStamp" hidden><b id="stampTop"></b><span id="stampSub"></span></div>
         <div class="idle" id="attIdle">
           <svg><use href="#i-cam"/></svg>
-          <p id="attIdleTxt">Bật camera để bắt đầu điểm danh. Mỗi nửa giây, trình duyệt gửi một khung hình lên server để nhận diện.</p>
+          <p id="attIdleTxt">Start the camera to check in. Every half second the browser sends a frame to the server for recognition.</p>
         </div>
       </div>
       <div class="stage-foot">
-        <button class="btn primary" id="attStart" type="button">Bật camera điểm danh</button>
-        <button class="btn" id="attStop" type="button" disabled>Dừng</button>
+        <button class="btn primary" id="attStart" type="button">Start check-in camera</button>
+        <button class="btn" id="attStop" type="button" disabled>Stop</button>
         <span class="grow"></span>
-        <label class="btn" for="attFile">Thử bằng ảnh có sẵn</label>
+        <label class="btn" for="attFile">Try with a photo</label>
         <input class="sr" type="file" id="attFile" accept="image/*">
       </div>
 
@@ -289,36 +289,36 @@
         <div class="res-head">
           <div class="res-badge" id="resBadge"></div>
           <div>
-            <div class="res-title" id="resTitle" role="status" aria-live="polite">Sẵn sàng</div>
-            <div class="res-sub" id="resSub">Chưa có khung hình nào được xử lý</div>
+            <div class="res-title" id="resTitle" role="status" aria-live="polite">Ready</div>
+            <div class="res-sub" id="resSub">No frame processed yet</div>
           </div>
         </div>
         <p class="res-hint" id="resHint"></p>
-        <ol class="pipe" aria-label="Các bước xử lý">
-          <li data-s="idle" id="stDetect"><b>Phát hiện mặt</b></li>
-          <li data-s="idle" id="stLive"><b>Chống giả mạo</b></li>
-          <li data-s="idle" id="stMatch"><b>Nhận diện</b></li>
+        <ol class="pipe" aria-label="Processing steps">
+          <li data-s="idle" id="stDetect"><b>Face detection</b></li>
+          <li data-s="idle" id="stLive"><b>Anti-spoofing</b></li>
+          <li data-s="idle" id="stMatch"><b>Recognition</b></li>
         </ol>
         <div class="meters">
           <div class="meter">
             <div class="top"><span>Liveness</span><b class="mono" id="liveVal">–</b></div>
             <div class="track"><i id="liveBar"></i><u id="liveTick"></u></div>
-            <div class="legend">Vạch: ngưỡng <span class="mono" id="liveThr">–</span></div>
+            <div class="legend">Mark: threshold <span class="mono" id="liveThr">–</span></div>
           </div>
           <div class="meter">
-            <div class="top"><span>Độ giống</span><b class="mono" id="simVal">–</b></div>
+            <div class="top"><span>Similarity</span><b class="mono" id="simVal">–</b></div>
             <div class="track"><i id="simBar"></i><u id="simTick"></u></div>
-            <div class="legend">Vạch: ngưỡng <span class="mono" id="simThr">–</span></div>
+            <div class="legend">Mark: threshold <span class="mono" id="simThr">–</span></div>
           </div>
         </div>
-        <div class="res-foot"><span>Thời gian xử lý trên server</span><b class="mono" id="resMs">–</b></div>
+        <div class="res-foot"><span>Server processing time</span><b class="mono" id="resMs">–</b></div>
       </div>
     </div>
 
-    <aside class="register" aria-label="Sổ điểm danh hôm nay">
+    <aside class="register" aria-label="Today's register">
       <div class="reg-h">
-        <h2>Sổ hôm nay <span class="sub" id="todayDate"></span></h2>
-        <div class="count"><b id="statPresent">0</b><span class="of">đã điểm danh, trên <b id="statTotal">0</b> người đã đăng ký</span></div>
+        <h2>Today <span class="sub" id="todayDate"></span></h2>
+        <div class="count"><b id="statPresent">0</b><span class="of">checked in of <b id="statTotal">0</b> enrolled</span></div>
         <div class="prog" aria-hidden="true"><i id="statBar"></i></div>
       </div>
       <ul class="list" id="todayList"></ul>
@@ -326,7 +326,7 @@
   </div>
 </section>
 
-<!-- =================== ĐĂNG KÝ =================== -->
+<!-- =================== ENROLL =================== -->
 <section role="tabpanel" id="p-enr" aria-labelledby="t-enr" hidden>
   <div class="grid">
     <div class="col">
@@ -349,66 +349,66 @@
           <path class="hint u" id="hintU" d="M192 70 L200 62 L208 70"/>
           <path class="hint d" id="hintD" d="M192 202 L200 210 L208 202"/>
         </svg>
-        <span class="live-tag"><i></i>Trực tiếp</span>
+        <span class="live-tag"><i></i>Live</span>
         <div class="cue" id="enrCue" aria-live="polite"></div>
         <div class="flash" id="flash"></div>
         <div class="idle" id="enrIdle">
           <svg><use href="#i-cam"/></svg>
-          <p id="enrIdleTxt">Mở camera để thu thập khuôn mặt, hoặc chọn ảnh có sẵn.</p>
+          <p id="enrIdleTxt">Open the camera to capture your face, or choose existing photos.</p>
         </div>
       </div>
       <div class="stage-foot">
-        <button class="btn" id="enrOpen" type="button">Mở camera</button>
-        <button class="btn primary" id="enrCapture" type="button" disabled>Chụp 8 ảnh tự động</button>
+        <button class="btn" id="enrOpen" type="button">Open camera</button>
+        <button class="btn primary" id="enrCapture" type="button" disabled>Auto-capture 6 poses</button>
         <div class="segs" id="segs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <label class="btn" for="enrFiles">Chọn ảnh…</label>
+        <label class="btn" for="enrFiles">Choose photos…</label>
         <input class="sr" type="file" id="enrFiles" accept="image/*" multiple>
       </div>
     </div>
 
     <div class="stack">
       <div class="card">
-        <div class="card-h"><h2>Thông tin người đăng ký</h2></div>
+        <div class="card-h"><h2>Person to enroll</h2></div>
         <div class="card-b">
-          <label class="field"><span>Tên đăng nhập</span><input type="text" id="enrCode" placeholder="VD: an.nguyen" autocomplete="off"></label>
-          <label class="field"><span>Họ và tên</span><input type="text" id="enrName" placeholder="VD: Nguyễn Văn An" autocomplete="off"></label>
+          <label class="field"><span>Username</span><input type="text" id="enrCode" placeholder="e.g. an.nguyen" autocomplete="off"></label>
+          <label class="field"><span>Full name</span><input type="text" id="enrName" placeholder="e.g. Nguyen Van An" autocomplete="off"></label>
           <div class="actions">
-            <button class="btn primary" id="enrSubmit" type="button" disabled>Đăng ký</button>
-            <button class="btn" id="enrClear" type="button">Xoá ảnh</button>
+            <button class="btn primary" id="enrSubmit" type="button" disabled>Enroll</button>
+            <button class="btn" id="enrClear" type="button">Clear photos</button>
           </div>
-          <div class="note" id="enrMsg" role="status" aria-live="polite">Cần ít nhất 3 ảnh hợp lệ.</div>
+          <div class="note" id="enrMsg" role="status" aria-live="polite">At least 3 usable photos are needed.</div>
           <div class="shots" id="shots"></div>
           <div class="sub" id="shotCount" style="margin-top:8px"></div>
         </div>
       </div>
       <div class="card">
-        <div class="card-h"><h2>Để ảnh nhận diện tốt</h2></div>
+        <div class="card-h"><h2>Tips for good photos</h2></div>
         <div class="card-b"><ul class="tips">
-          <li>Chỉ một người trong khung hình, mặt rộng khoảng một phần ba chiều ngang.</li>
-          <li>Ánh sáng đều, không ngược sáng. Bỏ khẩu trang và kính râm.</li>
-          <li>Nhìn thẳng, rồi xoay nhẹ đầu theo hướng dẫn trên màn hình.</li>
+          <li>Only one person in the frame, the face about a third of its width.</li>
+          <li>Even lighting, no backlight. Remove masks and sunglasses.</li>
+          <li>Look straight, then turn your head slightly as shown on screen.</li>
         </ul></div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- =================== DỮ LIỆU =================== -->
+<!-- =================== DATA =================== -->
 <section role="tabpanel" id="p-data" aria-labelledby="t-data" hidden>
   <div class="data-stack">
     <div class="card">
-      <div class="card-h"><h2>Người đã đăng ký <span class="sub" id="usersCount"></span></h2>
-        <input class="search" type="search" id="userSearch" placeholder="Tìm theo họ tên hoặc tên đăng nhập" aria-label="Tìm người đã đăng ký"></div>
+      <div class="card-h"><h2>Enrolled people <span class="sub" id="usersCount"></span></h2>
+        <input class="search" type="search" id="userSearch" placeholder="Search by name or username" aria-label="Search enrolled people"></div>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th class="num">Số ảnh mẫu</th><th>Ngày đăng ký</th><th><span class="sr">Thao tác</span></th></tr></thead>
+        <thead><tr><th>Name</th><th>Username</th><th class="num">Samples</th><th>Enrolled on</th><th><span class="sr">Actions</span></th></tr></thead>
         <tbody id="usersBody"></tbody></table></div>
     </div>
     <div class="card">
-      <div class="card-h"><h2>Nhật ký điểm danh</h2>
-        <div class="actions"><button class="btn sm" id="logsRefresh" type="button">Làm mới</button>
-          <button class="btn sm" id="logsCsv" type="button">Xuất CSV</button></div></div>
+      <div class="card-h"><h2>Attendance log</h2>
+        <div class="actions"><button class="btn sm" id="logsRefresh" type="button">Refresh</button>
+          <button class="btn sm" id="logsCsv" type="button">Export CSV</button></div></div>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Thời gian</th><th>Họ tên</th><th>Tên đăng nhập</th><th class="num">Độ giống</th><th class="num">Liveness</th></tr></thead>
+        <thead><tr><th>Time</th><th>Name</th><th>Username</th><th class="num">Similarity</th><th class="num">Liveness</th></tr></thead>
         <tbody id="logsBody"></tbody></table></div>
     </div>
   </div>
@@ -435,17 +435,17 @@ const ICONS = {
   no_face:  icon('<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/>'),
   too_small:icon('<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3"/><path d="M10 12h4"/>'),
 };
-const TITLE = { ok:"Điểm danh thành công", already:"Đã điểm danh trước đó", unknown:"Không nhận ra khuôn mặt", spoof:"Nghi ngờ giả mạo",
-                no_face:"Chưa thấy khuôn mặt", too_small:"Mặt quá nhỏ hoặc mờ" };
-const HINT = { unknown:"Người này chưa đăng ký, hoặc ảnh chưa đủ rõ. Hãy lại gần camera và thử lại.",
-               spoof:"Hệ thống thấy dấu hiệu của ảnh in hoặc màn hình. Hãy đứng trực tiếp trước camera.",
-               no_face:"Đứng vào giữa khung hình và nhìn thẳng vào camera.",
-               too_small:"Lại gần camera hơn và giữ yên vài giây." };
+const TITLE = { ok:"Checked in", already:"Already checked in", unknown:"Face not recognised", spoof:"Possible fake",
+                no_face:"No face yet", too_small:"Face too small or blurry" };
+const HINT = { unknown:"This person is not enrolled, or the image is unclear. Move closer and try again.",
+               spoof:"This looks like a printed photo or a screen. Stand in front of the camera yourself.",
+               no_face:"Stand in the middle of the frame and look at the camera.",
+               too_small:"Move closer to the camera and hold still for a few seconds." };
 const PIPE = { no_face:["fail","idle","idle"], too_small:["warn","idle","idle"], spoof:["ok","fail","idle"],
                unknown:["ok","ok","fail"], ok:["ok","ok","ok"], already:["ok","ok","ok"], idle:["idle","idle","idle"] };
 const COLOR = { ok:"#2fbf6b", already:"#7d8cff", unknown:"#ff6a5f", spoof:"#ff6a5f", too_small:"#f2b13f", no_face:"#f2b13f" };
-const LABEL = { unknown:"Chưa đăng ký", spoof:"Nghi giả mạo", too_small:"Lại gần hơn" };
-const REASON = { no_face:"Không thấy mặt", too_small:"Mặt nhỏ/mờ", spoof:"Nghi giả mạo", multiple_faces:"Nhiều người" };
+const LABEL = { unknown:"Not enrolled", spoof:"Possible fake", too_small:"Move closer" };
+const REASON = { no_face:"No face", too_small:"Small or blurry", spoof:"Possible fake", multiple_faces:"Several people" };
 
 let cfg = { match_threshold: 0.4, liveness_threshold: 0.5 };
 
@@ -471,7 +471,7 @@ document.querySelector("[role=tablist]").addEventListener("keydown", e => {
 
 /* ---------- camera helpers ---------- */
 async function openCam(video) {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Trình duyệt chặn camera. Hãy mở trang bằng https hoặc http://localhost.");
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("The browser blocked the camera. Open the page over https or http://localhost.");
   video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: "user" }, audio: false });
   await video.play();
 }
@@ -517,10 +517,10 @@ function render(d) {
   const st = d.status || "idle", r = $("result"); r.dataset.state = st;
   const named = (st === "ok" || st === "already") && d.name;
   $("resBadge").innerHTML = named ? esc(initials(d.name)) : (ICONS[st] || ICONS.idle);
-  $("resTitle").textContent = named ? d.name : (TITLE[st] || "Sẵn sàng");
-  $("resSub").textContent = st === "ok" ? `${d.code} · điểm danh lúc ${hhmmss(d.ts)}`
-    : st === "already" ? `${d.code} · đã ghi lúc ${hhmmss(d.last_ts)}`
-    : d.faces > 1 ? `Thấy ${d.faces} khuôn mặt, đang xử lý người gần nhất` : (st === "idle" ? "Chưa có khung hình nào được xử lý" : "Đang theo dõi…");
+  $("resTitle").textContent = named ? d.name : (TITLE[st] || "Ready");
+  $("resSub").textContent = st === "ok" ? `${d.code} · checked in at ${hhmmss(d.ts)}`
+    : st === "already" ? `${d.code} · recorded at ${hhmmss(d.last_ts)}`
+    : d.faces > 1 ? `${d.faces} faces seen, processing the nearest one` : (st === "idle" ? "No frame processed yet" : "Watching…");
   ["stDetect", "stLive", "stMatch"].forEach((id, i) => $(id).dataset.s = (PIPE[st] || PIPE.idle)[i]);
   setMeter($("liveBar"), $("liveTick"), d.liveness, cfg.liveness_threshold, $("liveVal"));
   setMeter($("simBar"), $("simTick"), d.similarity, cfg.match_threshold, $("simVal"));
@@ -535,7 +535,7 @@ function setStamp(st, d) {
   if (!show) { el.hidden = true; stampKey = ""; return; }
   const key = st + "|" + d.code + "|" + (d.ts || d.last_ts);
   el.style.setProperty("--sc", st === "ok" ? "#6fe39a" : "#9db2ff");
-  $("stampTop").textContent = st === "ok" ? "Đã ghi" : "Đã điểm danh";
+  $("stampTop").textContent = st === "ok" ? "Recorded" : "Checked in";
   $("stampSub").textContent = hhmmss(st === "ok" ? d.ts : d.last_ts);
   el.hidden = false;
   if (key !== stampKey) { stampKey = key; el.classList.remove("land"); void el.offsetWidth; el.classList.add("land"); }
@@ -558,7 +558,7 @@ async function loop() {
       if (d.status === "ok") loadToday();
       await sleep(Math.max(150, 500 - (performance.now() - t0)) + ((d.status === "ok" || d.status === "already") ? 2500 : 0));
     } catch (e) {
-      setServer(false, "Mất kết nối server"); $("resTitle").textContent = "Lỗi kết nối server"; $("resSub").textContent = String(e.message).slice(0, 120);
+      setServer(false, "Server connection lost"); $("resTitle").textContent = "Server connection error"; $("resSub").textContent = String(e.message).slice(0, 120);
       await sleep(2000);
     }
   }
@@ -567,7 +567,7 @@ async function loop() {
 async function startAtt() {
   if (attRunning) return;
   still.hidden = true; vid.hidden = false; vid.classList.add("mirror");
-  try { await openCam(vid); } catch (e) { $("attIdleTxt").textContent = "Không mở được camera: " + e.message; $("attIdle").hidden = false; return; }
+  try { await openCam(vid); } catch (e) { $("attIdleTxt").textContent = "Could not open the camera: " + e.message; $("attIdle").hidden = false; return; }
   $("attIdle").hidden = true; stage.classList.add("on"); attRunning = true;
   $("attStart").disabled = true; $("attStop").disabled = false; loop();
 }
@@ -575,7 +575,7 @@ function stopAtt() {
   const was = attRunning; attRunning = false; closeCam(vid); stage.classList.remove("on");
   $("attStart").disabled = false; $("attStop").disabled = true;
   ov.getContext("2d").clearRect(0, 0, ov.width, ov.height);
-  if (was) { $("attIdleTxt").textContent = "Đã dừng. Bật camera để tiếp tục."; $("attIdle").hidden = false; render({ status: "idle" }); }
+  if (was) { $("attIdleTxt").textContent = "Stopped. Start the camera to continue."; $("attIdle").hidden = false; render({ status: "idle" }); }
 }
 $("attStart").onclick = startAtt; $("attStop").onclick = stopAtt;
 $("attFile").onchange = async e => {
@@ -583,12 +583,12 @@ $("attFile").onchange = async e => {
   stopAtt(); const img = await fileToImg(f);
   still.src = img.src; still.hidden = false; vid.hidden = true; $("attIdle").hidden = true;
   try { const d = await sendFrame(await grab(img, 1280)); drawOverlay(d, false); render(d); if (d.status === "ok") loadToday(); }
-  catch (err) { $("resTitle").textContent = "Lỗi kết nối server"; $("resSub").textContent = String(err.message).slice(0, 120); }
+  catch (err) { $("resTitle").textContent = "Server connection error"; $("resSub").textContent = String(err.message).slice(0, 120); }
 };
 
 /* ---------- today panel ---------- */
 async function loadToday() {
-  $("todayDate").textContent = new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" });
+  $("todayDate").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "numeric" });
   try {
     const [logs, h] = await Promise.all([fetch(API + "/api/logs?limit=300").then(r => r.json()), fetch(API + "/api/health").then(r => r.json())]);
     const today = logs.filter(l => l.ts.startsWith(ymd(new Date())));
@@ -596,7 +596,7 @@ async function loadToday() {
     $("statPresent").textContent = present; $("statTotal").textContent = h.users;
     $("statBar").style.width = (h.users ? Math.min(100, present / h.users * 100) : 0) + "%";
     $("todayList").innerHTML = today.length ? today.map(l => `<li><time>${hhmmss(l.ts).slice(0, 5)}</time>${avatar(l.name, l.code)}<div class="who"><b>${esc(l.name)}</b><span>${esc(l.code)}</span></div></li>`).join("")
-      : `<li class="empty">Chưa có ai điểm danh hôm nay. Bật camera để ghi người đầu tiên.</li>`;
+      : `<li class="empty">Nobody has checked in today. Start the camera to record the first person.</li>`;
   } catch { /* server status pill already reflects this */ }
 }
 
@@ -604,9 +604,9 @@ async function loadToday() {
 const enrVid = $("enrVideo"), enrStage = $("enrStage"); let shots = [], busy = false;
 function resetIfDone() { if (shots.some(s => s.state)) { shots = []; renderShots(); } }
 function renderShots() {
-  $("shots").innerHTML = shots.map((s, i) => `<figure class="shot ${s.state || ""}"><img src="${s.url}" alt="Ảnh ${i + 1}">` +
-    (s.state ? "" : `<button class="rm" type="button" data-i="${i}" aria-label="Xoá ảnh ${i + 1}">×</button>`) + `<figcaption>${esc(s.note || "")}</figcaption></figure>`).join("");
-  $("shotCount").textContent = shots.length ? `${shots.length} ảnh` : "";
+  $("shots").innerHTML = shots.map((s, i) => `<figure class="shot ${s.state || ""}"><img src="${s.url}" alt="Photo ${i + 1}">` +
+    (s.state ? "" : `<button class="rm" type="button" data-i="${i}" aria-label="Remove photo ${i + 1}">×</button>`) + `<figcaption>${esc(s.note || "")}</figcaption></figure>`).join("");
+  $("shotCount").textContent = shots.length ? `${shots.length} photos` : "";
   $("enrSubmit").disabled = shots.length < 3 || busy;
 }
 $("shots").onclick = e => { const i = e.target.dataset.i; if (i != null) { shots.splice(+i, 1); renderShots(); } };
@@ -616,17 +616,17 @@ function note(msg, kind) { const n = $("enrMsg"); n.className = "note " + (kind 
 
 $("enrOpen").onclick = async () => {
   try { await openCam(enrVid); $("enrIdle").hidden = true; enrStage.classList.add("on"); $("enrCapture").disabled = false; }
-  catch (e) { $("enrIdleTxt").textContent = "Không mở được camera: " + e.message; $("enrIdle").hidden = false; }
+  catch (e) { $("enrIdleTxt").textContent = "Could not open the camera: " + e.message; $("enrIdle").hidden = false; }
 };
 /* guided capture: each step waits until the head pose matches, holds it briefly, then shoots */
 const YAW_FRONT = 0.12, YAW_TURN = 0.22, PITCH_DELTA = 0.09, HOLD_OK = 3, MIN_SIZE = 0.15;
 const STEPS = [
-  { cue: "Nhìn thẳng vào camera", hint: "", near: p => 1 - cl(Math.hypot(p.yaw / (2 * YAW_FRONT), (p.pitch - base.pitch) / (2 * PITCH_DELTA))), ok: p => Math.abs(p.yaw) < YAW_FRONT && Math.abs(p.pitch - base.pitch) < PITCH_DELTA * .6 },
-  { cue: "Xoay mặt sang trái", hint: "L", near: p => cl(p.yaw / YAW_TURN), ok: p => p.yaw > YAW_TURN && p.yaw < 0.6 },
-  { cue: "Xoay mặt sang phải", hint: "R", near: p => cl(-p.yaw / YAW_TURN), ok: p => p.yaw < -YAW_TURN && p.yaw > -0.6 },
-  { cue: "Ngẩng nhẹ lên", hint: "U", near: p => cl((base.pitch - p.pitch) / PITCH_DELTA), ok: p => Math.abs(p.yaw) < YAW_TURN && p.pitch < base.pitch - PITCH_DELTA },
-  { cue: "Cúi nhẹ xuống", hint: "D", near: p => cl((p.pitch - base.pitch) / PITCH_DELTA), ok: p => Math.abs(p.yaw) < YAW_TURN && p.pitch > base.pitch + PITCH_DELTA },
-  { cue: "Nhìn thẳng lần nữa", hint: "", near: p => 1 - cl(Math.hypot(p.yaw / (2 * YAW_FRONT), (p.pitch - base.pitch) / (2 * PITCH_DELTA))), ok: p => Math.abs(p.yaw) < YAW_FRONT && Math.abs(p.pitch - base.pitch) < PITCH_DELTA * .6 },
+  { cue: "Look straight at the camera", hint: "", near: p => 1 - cl(Math.hypot(p.yaw / (2 * YAW_FRONT), (p.pitch - base.pitch) / (2 * PITCH_DELTA))), ok: p => Math.abs(p.yaw) < YAW_FRONT && Math.abs(p.pitch - base.pitch) < PITCH_DELTA * .6 },
+  { cue: "Turn your face left", hint: "L", near: p => cl(p.yaw / YAW_TURN), ok: p => p.yaw > YAW_TURN && p.yaw < 0.6 },
+  { cue: "Turn your face right", hint: "R", near: p => cl(-p.yaw / YAW_TURN), ok: p => p.yaw < -YAW_TURN && p.yaw > -0.6 },
+  { cue: "Tilt up slightly", hint: "U", near: p => cl((base.pitch - p.pitch) / PITCH_DELTA), ok: p => Math.abs(p.yaw) < YAW_TURN && p.pitch < base.pitch - PITCH_DELTA },
+  { cue: "Tilt down slightly", hint: "D", near: p => cl((p.pitch - base.pitch) / PITCH_DELTA), ok: p => Math.abs(p.yaw) < YAW_TURN && p.pitch > base.pitch + PITCH_DELTA },
+  { cue: "Look straight again", hint: "", near: p => 1 - cl(Math.hypot(p.yaw / (2 * YAW_FRONT), (p.pitch - base.pitch) / (2 * PITCH_DELTA))), ok: p => Math.abs(p.yaw) < YAW_FRONT && Math.abs(p.pitch - base.pitch) < PITCH_DELTA * .6 },
 ];
 let base = { pitch: 0.55 };
 const cl = x => Math.max(0, Math.min(1, x));
@@ -646,7 +646,7 @@ function ringPose(p) {   // crosshair follows the nose (preview is mirrored, so 
 }
 
 $("segs").innerHTML = STEPS.map(() => "<i></i>").join("");
-$("enrCapture").textContent = `Chụp tự động ${STEPS.length} tư thế`;
+$("enrCapture").textContent = `Auto-capture ${STEPS.length} poses`;
 async function poseOf(token) {
   try {
     const fd = new FormData(); fd.append("file", await grab(enrVid, 480, 0.7), "p.jpg");
@@ -663,14 +663,14 @@ $("enrCapture").onclick = async () => {
     while (hold < HOLD_OK) {
       await sleep(250); if (token !== capToken) return;
       const p = await poseOf(token); if (token !== capToken) return;
-      if (!p || p.faces === 0) { hold = 0; fillSector(i, 0); $("enrCue").textContent = `${i + 1}/${STEPS.length} · Chưa thấy mặt, hãy vào khung hình`; continue; }
-      if (p.faces > 1) { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · Chỉ một người trong khung hình`; continue; }
-      if (p.size < MIN_SIZE) { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · Lại gần camera hơn (cỡ ${p.size.toFixed(2)})`; continue; }
-      const dbg = ` (yaw ${p.yaw.toFixed(2)} · pitch ${p.pitch.toFixed(2)} · cỡ ${p.size.toFixed(2)})`; console.debug("pose", p, "base", base.pitch);
+      if (!p || p.faces === 0) { hold = 0; fillSector(i, 0); $("enrCue").textContent = `${i + 1}/${STEPS.length} · No face yet, move into the frame`; continue; }
+      if (p.faces > 1) { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · Only one person in the frame`; continue; }
+      if (p.size < MIN_SIZE) { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · Move closer to the camera (size ${p.size.toFixed(2)})`; continue; }
+      const dbg = ` (yaw ${p.yaw.toFixed(2)} · pitch ${p.pitch.toFixed(2)} · size ${p.size.toFixed(2)})`; console.debug("pose", p, "base", base.pitch);
       if (i === 0 && Math.abs(p.yaw) < YAW_FRONT) base.pitch = p.pitch;   // calibrate "level" pitch on the first frontal frame
       ringPose(p); const okNow = STEPS[i].ok(p);
       fillSector(i, okNow ? .6 + .4 * Math.min(1, (hold + 1) / HOLD_OK) : .6 * STEPS[i].near(p));
-      if (okNow) { hold++; $("enrCue").textContent = `${i + 1}/${STEPS.length} · ${STEPS[i].cue} · giữ yên…${dbg}`; }
+      if (okNow) { hold++; $("enrCue").textContent = `${i + 1}/${STEPS.length} · ${STEPS[i].cue} · hold still…${dbg}`; }
       else { hold = 0; $("enrCue").textContent = `${i + 1}/${STEPS.length} · ${STEPS[i].cue}${dbg}`; }
     }
     fillSector(i, 1); ringHint("");
@@ -681,27 +681,27 @@ $("enrCapture").onclick = async () => {
   }
   $("ring").classList.add("done"); await sleep(700); if (token !== capToken) return;
   enrStage.classList.remove("capturing"); $("enrCapture").disabled = false;
-  note("Đã chụp xong. Nhập tên đăng nhập và họ tên rồi bấm Đăng ký.");
+  note("Capture done. Enter the username and name, then press Enroll.");
 };
 $("enrFiles").onchange = e => {
   resetIfDone(); for (const f of e.target.files) shots.push({ blob: f, url: URL.createObjectURL(f) });
-  e.target.value = ""; renderShots(); note("Đã thêm ảnh. Nhập tên đăng nhập và họ tên rồi bấm Đăng ký.");
+  e.target.value = ""; renderShots(); note("Photos added. Enter the username and name, then press Enroll.");
 };
-$("enrClear").onclick = () => { shots = []; renderShots(); document.querySelectorAll("#segs i").forEach(s => s.classList.remove("done")); note("Cần ít nhất 3 ảnh hợp lệ."); };
+$("enrClear").onclick = () => { shots = []; renderShots(); document.querySelectorAll("#segs i").forEach(s => s.classList.remove("done")); note("At least 3 usable photos are needed."); };
 $("enrSubmit").onclick = async () => {
   const code = $("enrCode").value.trim(), name = $("enrName").value.trim();
-  if (!code || !name) { note("Hãy nhập cả tên đăng nhập và họ tên.", "err"); (code ? $("enrName") : $("enrCode")).focus(); return; }
+  if (!code || !name) { note("Enter both username and name.", "err"); (code ? $("enrName") : $("enrCode")).focus(); return; }
   const fd = new FormData(); fd.append("code", code); fd.append("name", name);
   shots.forEach((s, i) => fd.append("files", s.blob, `shot${i}.jpg`));
-  busy = true; $("enrSubmit").disabled = true; note("Đang gửi ảnh lên server…");
+  busy = true; $("enrSubmit").disabled = true; note("Uploading photos…");
   try {
     const r = await fetch(API + "/api/enroll", { method: "POST", body: fd });
     if (!r.ok) throw new Error((await r.text()) || r.status);
     const d = await r.json();
-    d.frames.forEach((f, i) => { if (shots[i]) { shots[i].state = f.accepted ? "good" : "bad"; shots[i].note = f.accepted ? "Đạt" : (REASON[f.reason] || f.reason); } });
+    d.frames.forEach((f, i) => { if (shots[i]) { shots[i].state = f.accepted ? "good" : "bad"; shots[i].note = f.accepted ? "OK" : (REASON[f.reason] || f.reason); } });
     renderShots(); note(d.message, d.ok ? "ok" : "err");
     if (d.ok) { $("enrCode").value = ""; $("enrName").value = ""; }
-  } catch (e) { note("Không gửi được: " + e.message, "err"); }
+  } catch (e) { note("Could not send: " + e.message, "err"); }
   busy = false; $("enrSubmit").disabled = shots.length < 3;
 };
 
@@ -713,27 +713,27 @@ function renderUsers() {
   $("usersCount").textContent = users.length ? `(${users.length})` : "";
   $("usersBody").innerHTML = rows.map(u => `<tr><td><div class="who-in">${avatar(u.name, u.code)}<span>${esc(u.name)}</span></div></td><td class="mono">${esc(u.code)}</td>
     <td class="num mono">${u.samples}</td><td class="mono">${esc(u.created_at.replace("T", " ").slice(0, 16))}</td>
-    <td class="num"><button class="btn sm danger" type="button" data-del="${u.id}" aria-label="Xoá ${esc(u.name)}">Xoá</button></td></tr>`).join("")
-    || `<tr><td colspan="5" class="empty">${users.length ? "Không có kết quả phù hợp." : "Chưa có ai đăng ký. Mở tab Đăng ký để thêm người đầu tiên."}</td></tr>`;
+    <td class="num"><button class="btn sm danger" type="button" data-del="${u.id}" aria-label="Delete ${esc(u.name)}">Delete</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="empty">${users.length ? "No matching results." : "Nobody is enrolled yet. Open the Enroll tab to add the first person."}</td></tr>`;
 }
 async function loadData() {
   try { [users, logs] = await Promise.all([fetch(API + "/api/users").then(r => r.json()), fetch(API + "/api/logs?limit=200").then(r => r.json())]); }
   catch { return; }
   renderUsers();
-  $("logsBody").innerHTML = logs.map(l => `<tr><td class="mono">${esc(l.ts.replace("T", " "))}${l.suspicious_time ? ' <span class="pill">giờ đáng ngờ</span>' : ""}</td><td>${esc(l.name)}</td><td class="mono">${esc(l.code)}</td>
+  $("logsBody").innerHTML = logs.map(l => `<tr><td class="mono">${esc(l.ts.replace("T", " "))}${l.suspicious_time ? ' <span class="pill">suspicious time</span>' : ""}</td><td>${esc(l.name)}</td><td class="mono">${esc(l.code)}</td>
     <td class="num"><span class="pill ${l.similarity >= 0.5 ? "good" : ""}">${l.similarity.toFixed(2)}</span></td><td class="num"><span class="pill">${l.liveness.toFixed(2)}</span></td></tr>`).join("")
-    || `<tr><td colspan="5" class="empty">Chưa có lượt điểm danh nào.</td></tr>`;
+    || `<tr><td colspan="5" class="empty">No check-ins yet.</td></tr>`;
 }
 $("userSearch").oninput = renderUsers;
 $("usersBody").onclick = async e => {
   const id = e.target.dataset.del; if (!id) return;
-  const u = users.find(x => x.id == id); if (!confirm(`Xoá ${u ? u.name : "người này"} và toàn bộ nhật ký điểm danh của họ?`)) return;
+  const u = users.find(x => x.id == id); if (!confirm(`Delete ${u ? u.name : "this person"} and all of their attendance log?`)) return;
   await fetch(API + "/api/users/" + id, { method: "DELETE" }); loadData(); loadToday();
 };
 $("logsRefresh").onclick = loadData;
 $("logsCsv").onclick = () => {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = "﻿" + [["Thời gian", "Tên đăng nhập", "Họ tên", "Độ giống", "Liveness"], ...logs.map(l => [l.ts.replace("T", " "), l.code, l.name, l.similarity, l.liveness])].map(r => r.map(q).join(",")).join("\r\n");
+  const csv = "﻿" + [["Time", "Username", "Name", "Similarity", "Liveness"], ...logs.map(l => [l.ts.replace("T", " "), l.code, l.name, l.similarity, l.liveness])].map(r => r.map(q).join(",")).join("\r\n");
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: `nhat-ky-diem-danh-${ymd(new Date())}.csv` });
   a.click(); URL.revokeObjectURL(a.href);
 };
@@ -743,10 +743,10 @@ function setServer(up, txt) { $("server").className = "server " + (up ? "up" : "
 async function health() {
   try {
     const h = await fetch(API + "/api/health").then(r => r.json()); cfg = h;
-    setServer(true, `Server hoạt động · ${h.users} người · ${h.samples} mẫu`);
+    setServer(true, `Server online · ${h.users} people · ${h.samples} samples`);
     $("liveThr").textContent = h.liveness_threshold.toFixed(2); $("simThr").textContent = h.match_threshold.toFixed(2);
     $("liveTick").style.left = h.liveness_threshold * 100 + "%"; $("simTick").style.left = h.match_threshold * 100 + "%";
-  } catch { setServer(false, "Không kết nối được server"); }
+  } catch { setServer(false, "Cannot reach the server"); }
 }
 render({ status: "idle" });
 health().then(loadToday);

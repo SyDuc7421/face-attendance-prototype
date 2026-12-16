@@ -66,4 +66,4 @@ only** (upstream README, "License"). Do not ship this prototype commercially wit
 ## Layout
     server/engine.py   SCRFD + ArcFace + MiniFASNet wrappers (onnxruntime only)
     server/app.py      FastAPI + SQLite (users, embeddings, logs), in-memory gallery matrix
-    client/index.html  single-page UI: Điểm danh / Đăng ký / Danh sách & nhật ký
+    client/index.html  single-page UI: Check in / Enroll / Data
