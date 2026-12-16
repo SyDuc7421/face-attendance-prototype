@@ -4,3 +4,4 @@ python-multipart
 onnxruntime        # or onnxruntime-gpu on a CUDA server; the macOS wheel includes CoreML
 opencv-python-headless
 numpy
+bcrypt

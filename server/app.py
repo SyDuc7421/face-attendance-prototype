@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -18,6 +19,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import db as database
+import mobile_api
 from engine import FaceEngine
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -57,9 +59,11 @@ def match(vec: np.ndarray) -> tuple[int | None, float]:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     global engine, db
     db = database.connect(DB_PATH)
+    mobile_api.set_default_passwords(db)
+    app.state.db = db
     reload_gallery()
     engine = FaceEngine()
     engine.detector.detect(np.zeros((480, 640, 3), np.uint8))   # warm-up
@@ -67,6 +71,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Face Attendance Prototype", lifespan=lifespan)
+app.include_router(mobile_api.build_router(sys.modules[__name__]))
 
 
 def decode(upload_bytes: bytes) -> np.ndarray:
@@ -161,6 +166,7 @@ def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile]
             cur = db.execute("INSERT INTO users(code,name,created_at) VALUES(?,?,?)",
                              (code, name, datetime.now().isoformat(timespec="seconds")))
             user_id = cur.lastrowid
+            mobile_api.set_default_passwords(db)
         db.executemany("INSERT INTO embeddings(user_id,vec) VALUES(?,?)",
                        [(user_id, v.tobytes()) for v in vecs])
         db.commit()
