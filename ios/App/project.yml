@@ -1,0 +1,40 @@
+# Generate with: xcodegen --spec ios/App/project.yml
+name: FaceAttendance
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  FaceCore:
+    path: ../FaceCore
+targets:
+  FaceAttendance:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: ../../models/det_500m.onnx
+        buildPhase: resources
+      - path: ../../models/w600k_mbf.onnx
+        buildPhase: resources
+      - path: ../../models/MiniFASNetV2.onnx
+        buildPhase: resources
+      - path: ../../models/MiniFASNetV1SE.onnx
+        buildPhase: resources
+    dependencies:
+      - package: FaceCore
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Điểm danh
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: Dùng camera để đăng ký khuôn mặt và điểm danh.
+        NSLocalNetworkUsageDescription: Kết nối tới server điểm danh trong mạng nội bộ.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.faceattendance
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
