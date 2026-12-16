@@ -17,8 +17,52 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 |---|---|---|
 | POST | /api/enroll | form: `code`, `name`, `files[]` (>=3 valid frames). Quality + liveness gated, rejects duplicate faces |
 | POST | /api/attendance | form: `file` (one frame) → `status` = ok / already / unknown / spoof / no_face / too_small, plus bbox, name, similarity, liveness |
+| POST | /api/users/{id}/samples | form: `files[]` (>=3 valid frames). Replaces all of a person's samples; the old ones stay if the new photos are refused |
 | GET | /api/users, DELETE /api/users/{id} | list / remove people |
 | GET | /api/logs | attendance history |
+
+## Accounts (iOS app)
+Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
+return 503. Accounts are identified by a username (3-32 characters: letters, numbers, `.` `_` `-`; case is ignored),
+sent as the `code` field. People enrolled before this rule keep their old code as username.
+The web admin sets an initial password when enrolling a new person; enrolling an existing username again never
+changes it. Accounts created before passwords existed have a password equal to their username — **there is no
+way to change a password yet, so add one before any real use**.
+
+## iOS app
+Needs a Mac with Xcode and `brew install xcodegen`.
+
+    ./download_models.sh && ios/fetch_onnxruntime.sh
+    xcodegen --spec ios/App/project.yml && open ios/App/FaceAttendance.xcodeproj   # run on an iPhone or My Mac (Mac Catalyst)
+    # signing: echo "DEVELOPMENT_TEAM = <your team id>" > ios/App/Signing.local.xcconfig   (before xcodegen)
+    # first time on the phone: Xcode > Settings > Accounts (add your Apple ID), then enable Developer Mode on the iPhone
+    cd server && TOKEN_SECRET=$(openssl rand -hex 32) uvicorn app:app --host 0.0.0.0 --port 8000
+
+Keep the same `TOKEN_SECRET` across restarts, or signed-in phones are logged out. In the app, enter
+`http://<your-mac>.local:8000` (same Wi-Fi). Anywhere outside a local network needs HTTPS.
+Users enrolled before the app existed must enrol again to get offline check-in.
+Once a face is enrolled the app cannot enrol it again: an admin replaces it on the web (Data > Update face).
+Later, accounts with an admin role should be the only ones allowed to re-enrol, in the app too.
+
+Offline, the phone checks liveness and a 1:1 match against the user's own MobileFaceNet template, then the
+server re-checks every entry with ArcFace R50. `MBF_MATCH_THRESHOLD` (0.40) is **provisional**: measure it
+with `.venv/bin/python server/calibrate.py <folder of per-person photos>`.
+
+**Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, identity
+checks at sign-up, a way to change passwords, and authentication on the web admin endpoints
+(`/api/enroll`, `/api/users`, `/api/users/{id}/samples` are open to anyone who can reach the server).
+
+## Tests
+    uv pip install -r requirements-dev.txt && .venv/bin/python -m pytest     # server
+    ios/test.sh        # FaceCore on this Mac (Mac Catalyst)
+    ios/typecheck.sh   # app sources
+    ios/device-build.sh   # compile and link for a real iPhone, unsigned
+The parity test needs five or more face PNGs in `ios/fixtures/faces/` (never committed), then
+`.venv/bin/python server/export_fixtures.py`; without them it is skipped.
+
+## Model licence
+InsightFace code is MIT, but its pretrained models (`det_*`, `w600k_*`) are **for non-commercial research
+only** (upstream README, "License"). Do not ship this prototype commercially with them.
 
 ## Tunables (env vars)
 `MATCH_THRESHOLD` (0.40 cosine), `LIVENESS_THRESHOLD` (0.50), `MIN_FACE_SIZE` (80 px), `COOLDOWN_SEC` (300),
@@ -27,4 +71,4 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 ## Layout
     server/engine.py   SCRFD + ArcFace + MiniFASNet wrappers (onnxruntime only)
     server/app.py      FastAPI + SQLite (users, embeddings, logs), in-memory gallery matrix
-    client/index.html  single-page UI: Điểm danh / Đăng ký / Danh sách & nhật ký
+    client/index.html  single-page UI: Check in / Enroll / Data

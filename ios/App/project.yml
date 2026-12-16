@@ -1,0 +1,51 @@
+# Generate with: xcodegen --spec ios/App/project.yml
+name: FaceAttendance
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  FaceCore:
+    path: ../FaceCore
+targets:
+  FaceAttendance:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    sources:
+      - Sources
+      - path: ../../models/det_500m.onnx
+        buildPhase: resources
+      - path: ../../models/w600k_mbf.onnx
+        buildPhase: resources
+      - path: ../../models/MiniFASNetV2.onnx
+        buildPhase: resources
+      - path: ../../models/MiniFASNetV1SE.onnx
+        buildPhase: resources
+    dependencies:
+      - package: FaceCore
+    entitlements:
+      path: FaceAttendance.entitlements
+      properties:
+        keychain-access-groups: ["$(AppIdentifierPrefix)local.faceattendance"]   # Mac Catalyst needs it for Keychain
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Face Check-in
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: The camera is used to enroll your face and check in.
+        BGTaskSchedulerPermittedIdentifiers: [local.faceattendance.sync]
+        UIBackgroundModes: [fetch]
+        NSLocalNetworkUsageDescription: Connects to the attendance server on your local network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.faceattendance
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,6"     # iPhone, Mac
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: YES     # run on this Mac with its camera
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

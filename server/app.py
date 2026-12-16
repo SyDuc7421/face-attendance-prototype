@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -17,6 +18,9 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import auth
+import db as database
+import mobile_api
 from engine import FaceEngine
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +34,8 @@ MIN_FACE_SIZE = int(os.environ.get("MIN_FACE_SIZE", "80"))             # px, sho
 MIN_DET_SCORE = float(os.environ.get("MIN_DET_SCORE", "0.60"))
 COOLDOWN_SEC = int(os.environ.get("COOLDOWN_SEC", "300"))              # don't log same person twice
 DUP_THRESHOLD = float(os.environ.get("DUP_THRESHOLD", "0.55"))         # enroll: face already registered
+# provisional until calibrated with server/calibrate.py
+MBF_MATCH_THRESHOLD = float(os.environ.get("MBF_MATCH_THRESHOLD", "0.40"))
 
 engine: FaceEngine
 db_lock = threading.Lock()
@@ -40,32 +46,9 @@ gallery_uid = np.zeros((0,), np.int64)
 user_names: dict[int, tuple[str, str]] = {}   # id -> (code, name)
 
 
-def init_db() -> None:
-    global db
-    db = sqlite3.connect(DB_PATH, check_same_thread=False)
-    db.executescript("""
-    CREATE TABLE IF NOT EXISTS users(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
-        created_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS embeddings(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, vec BLOB NOT NULL);
-    CREATE TABLE IF NOT EXISTS logs(
-        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        ts TEXT NOT NULL, similarity REAL NOT NULL, liveness REAL NOT NULL);
-    PRAGMA foreign_keys=ON;
-    """)
-    db.commit()
-
-
 def reload_gallery() -> None:
     global gallery_vecs, gallery_uid, user_names
-    rows = db.execute("SELECT user_id, vec FROM embeddings").fetchall()
-    if rows:
-        gallery_vecs = np.stack([np.frombuffer(r[1], np.float32) for r in rows])
-        gallery_uid = np.array([r[0] for r in rows], np.int64)
-    else:
-        gallery_vecs, gallery_uid = np.zeros((0, 512), np.float32), np.zeros((0,), np.int64)
+    gallery_vecs, gallery_uid = database.load_gallery(db)
     user_names = {r[0]: (r[1], r[2]) for r in db.execute("SELECT id, code, name FROM users")}
 
 
@@ -79,9 +62,11 @@ def match(vec: np.ndarray) -> tuple[int | None, float]:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    global engine
-    init_db()
+async def lifespan(app: FastAPI):
+    global engine, db
+    db = database.connect(DB_PATH)
+    mobile_api.set_default_passwords(db)
+    app.state.db, app.state.db_lock = db, db_lock
     reload_gallery()
     engine = FaceEngine()
     engine.detector.detect(np.zeros((480, 640, 3), np.uint8))   # warm-up
@@ -89,12 +74,13 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Face Attendance Prototype", lifespan=lifespan)
+app.include_router(mobile_api.build_router(sys.modules[__name__]))
 
 
 def decode(upload_bytes: bytes) -> np.ndarray:
     img = cv2.imdecode(np.frombuffer(upload_bytes, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
-        raise HTTPException(400, "Không đọc được ảnh")
+        raise HTTPException(400, "Could not read the image")
     return img
 
 
@@ -113,6 +99,13 @@ def analyze(img: np.ndarray):
     if live < LIVENESS_THRESHOLD:
         return face, n, live, "spoof"
     return face, n, live, None
+
+
+def recent_log(user_id: int, when: datetime) -> str | None:
+    """Time of an accepted attendance within COOLDOWN_SEC of `when` (either side), if any. Hold db_lock."""
+    rows = db.execute("SELECT ts FROM logs WHERE user_id=? AND status='accepted' ORDER BY ts DESC", (user_id,))
+    return next((ts for ts, in rows
+                 if abs((when - datetime.fromisoformat(ts)).total_seconds()) < COOLDOWN_SEC), None)
 
 
 # ------------------------------------------------------------------ API
@@ -144,26 +137,61 @@ def pose(file: UploadFile = File(...)):
 
 
 @app.post("/api/enroll")
-def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile] = File(...)):
-    """Register a person from several frames. Frames failing quality/liveness are skipped."""
+def enroll(code: str = Form(...), name: str = Form(...), password: str = Form(""),
+           files: list[UploadFile] = File(...)):
+    """Register a person from several frames. Frames failing quality/liveness are skipped.
+    `password` is required for a new account and never changes an existing one: this endpoint has no sign-in."""
+    return enroll_frames(code, name, [(f.filename, f.file.read()) for f in files], password)
+
+
+@app.post("/api/users/{user_id}/samples")
+def replace_samples(user_id: int, files: list[UploadFile] = File(...)):
+    """Swap all of a person's face samples for new ones. If the new photos are refused, the old samples stay."""
+    with db_lock:
+        user = db.execute("SELECT code, name FROM users WHERE id=?", (user_id,)).fetchone()
+    if user is None:
+        raise HTTPException(404, "That person no longer exists")
+    return enroll_frames(*user, [(f.filename, f.file.read()) for f in files], replace=True)
+
+
+def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], password: str = "",
+                  replace: bool = False) -> dict:
+    """Shared by the web admin and the app's self-enrolment. `frames` is [(filename, image bytes)].
+    `replace` drops the person's earlier samples instead of adding to them."""
     code, name = code.strip(), name.strip()
     if not code or not name:
-        raise HTTPException(400, "Thiếu mã hoặc tên")
-    results, vecs = [], []
-    for f in files:
-        img = decode(f.file.read())
+        raise HTTPException(400, "Username and name are required")
+
+    def find_account():     # hold db_lock
+        account = database.find_user(db, code)
+        if account is None:
+            auth.require_valid_username(code)
+            auth.require_valid_password(password)
+        return account
+
+    with db_lock:
+        find_account()      # report a bad username or password before the slow photo checks
+    results, vecs, mobile_vecs = [], [], []
+    for filename, data in frames:
+        img = decode(data)
         face, n, live, err = analyze(img)
-        r = {"filename": f.filename, "faces": n, "liveness": round(live, 3)}
+        r = {"filename": filename, "faces": n, "liveness": round(live, 3)}
         if err is None and n > 1:
             err = "multiple_faces"
+        mobile = None
+        if err is None:
+            mobile = engine.embed_mobile(img)
+            if mobile is None:      # a photo the phone's model cannot use would leave offline check-in empty
+                err = "no_face"
         if err:
             r.update(accepted=False, reason=err)
         else:
             vecs.append(engine.recognizer.embed(img, face.kps))
+            mobile_vecs.append(mobile)
             r.update(accepted=True, bbox=bbox_json(face))
         results.append(r)
     if len(vecs) < 3:
-        return {"ok": False, "message": f"Chỉ có {len(vecs)} ảnh hợp lệ, cần tối thiểu 3 ảnh.",
+        return {"ok": False, "message": f"Only {len(vecs)} usable photos, at least 3 are needed.",
                 "frames": results}
 
     # reject if the face already belongs to someone else
@@ -171,24 +199,34 @@ def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile]
     mean /= np.linalg.norm(mean)
     uid, sim = match(mean)
     with db_lock:
-        existing = db.execute("SELECT id FROM users WHERE code=?", (code,)).fetchone()
+        existing = find_account()
+        if existing:
+            code = existing[1]      # keep the account's own spelling
         if uid is not None and sim >= DUP_THRESHOLD and (existing is None or existing[0] != uid):
             c, n_ = user_names[uid]
             return {"ok": False, "frames": results,
-                    "message": f"Khuôn mặt này đã được đăng ký cho {n_} ({c}), similarity {sim:.2f}."}
+                    "message": f"This face is already enrolled as {n_} ({c}), similarity {sim:.2f}."}
         if existing:
             user_id = existing[0]
             db.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
         else:
-            cur = db.execute("INSERT INTO users(code,name,created_at) VALUES(?,?,?)",
-                             (code, name, datetime.now().isoformat(timespec="seconds")))
+            cur = db.execute("INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
+                             (code, name, datetime.now().isoformat(timespec="seconds"),
+                              auth.hash_password(password)))
             user_id = cur.lastrowid
-        db.executemany("INSERT INTO embeddings(user_id,vec) VALUES(?,?)",
-                       [(user_id, v.tobytes()) for v in vecs])
+        if replace:
+            db.execute("DELETE FROM embeddings WHERE user_id=?", (user_id,))
+        db.executemany("INSERT INTO embeddings(user_id,vec,model) VALUES(?,?,?)",
+                       [(user_id, v.tobytes(), "arcface_r50") for v in vecs]
+                       + [(user_id, v.tobytes(), "mbf") for v in mobile_vecs])
         db.commit()
         reload_gallery()
+    if replace:
+        return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
+                "message": f"Updated the face of {name} ({code}): {len(vecs)} new photos replaced the old samples."}
     return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
-            "message": f"Đã đăng ký {name} ({code}) với {len(vecs)} ảnh."}
+            "message": f"Enrolled {name} ({code}) with {len(vecs)} photos."
+                       + (" This account already existed, its password was not changed." if existing and password else "")}
 
 
 @app.post("/api/attendance")
@@ -213,11 +251,10 @@ def attendance(file: UploadFile = File(...)):
         out.update(user_id=uid, code=code, name=name)
         now = datetime.now()
         with db_lock:
-            last = db.execute("SELECT ts FROM logs WHERE user_id=? ORDER BY id DESC LIMIT 1",
-                              (uid,)).fetchone()
-            if last and (now - datetime.fromisoformat(last[0])).total_seconds() < COOLDOWN_SEC:
+            last = recent_log(uid, now)
+            if last:
                 out["status"] = "already"
-                out["last_ts"] = last[0]
+                out["last_ts"] = last
             else:
                 db.execute("INSERT INTO logs(user_id,ts,similarity,liveness) VALUES(?,?,?,?)",
                            (uid, now.isoformat(timespec="seconds"), sim, live))
@@ -232,7 +269,7 @@ def attendance(file: UploadFile = File(...)):
 def users():
     with db_lock:
         rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id)
-                             FROM users u LEFT JOIN embeddings e ON e.user_id=u.id
+                             FROM users u LEFT JOIN embeddings e ON e.user_id=u.id AND e.model='arcface_r50'
                              GROUP BY u.id ORDER BY u.id""").fetchall()
     return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4]} for r in rows]
 
@@ -248,13 +285,19 @@ def delete_user(user_id: int):
 
 
 @app.get("/api/logs")
-def logs(limit: int = 100):
+def logs(limit: int = 100, all: bool = False):
+    """Accepted attendance only; `all=1` also lists rejected and repeated offline entries."""
+    where = "" if all else "WHERE l.status='accepted'"
     with db_lock:
-        rows = db.execute("""SELECT l.id,u.code,u.name,l.ts,l.similarity,l.liveness
-                             FROM logs l JOIN users u ON u.id=l.user_id
-                             ORDER BY l.id DESC LIMIT ?""", (limit,)).fetchall()
+        # offline rows: show what the server measured, not what the phone claimed
+        rows = db.execute(f"""SELECT l.id,u.code,u.name,l.ts,
+                             COALESCE(l.recheck_similarity,l.similarity),COALESCE(l.recheck_liveness,l.liveness),
+                             l.status,l.source,l.reason,l.suspicious_time
+                             FROM logs l JOIN users u ON u.id=l.user_id {where}
+                             ORDER BY l.ts DESC, l.id DESC LIMIT ?""", (limit,)).fetchall()
     return [{"id": r[0], "code": r[1], "name": r[2], "ts": r[3],
-             "similarity": round(r[4], 3), "liveness": round(r[5], 3)} for r in rows]
+             "similarity": round(r[4], 3), "liveness": round(r[5], 3),
+             "status": r[6], "source": r[7], "reason": r[8], "suspicious_time": bool(r[9])} for r in rows]
 
 
 @app.get("/")

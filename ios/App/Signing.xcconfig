@@ -1,0 +1,2 @@
+// Optional, per machine: put DEVELOPMENT_TEAM = XXXXXXXXXX in Signing.local.xcconfig (git-ignored).
+#include? "Signing.local.xcconfig"
