@@ -60,7 +60,7 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
-This repo has no test suite yet. Until it does, verify by running the server and checking the affected endpoint or UI. Ask before adding test infrastructure.
+Tests: `.venv/bin/python -m pytest` (server), `ios/test.sh` (FaceCore), `ios/typecheck.sh` (app sources). The web client has no tests; verify it in a browser.
 
 ---
 

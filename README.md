@@ -24,6 +24,32 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
 return 503. People enrolled from the web get a password equal to their code — **change this before any real use**.
 
+## iOS app
+Needs a Mac with Xcode and `brew install xcodegen`.
+
+    ./download_models.sh && ios/fetch_onnxruntime.sh
+    xcodegen --spec ios/App/project.yml && open ios/App/FaceAttendance.xcodeproj   # pick your signing team, run on an iPhone
+    cd server && TOKEN_SECRET=$(openssl rand -hex 32) uvicorn app:app --host 0.0.0.0 --port 8000
+
+Keep the same `TOKEN_SECRET` across restarts, or signed-in phones are logged out. In the app, enter
+`http://<your-mac>.local:8000` (same Wi-Fi). Anywhere outside a local network needs HTTPS.
+Users enrolled before the app existed must enrol again to get offline check-in.
+
+Offline, the phone checks liveness and a 1:1 match against the user's own MobileFaceNet template, then the
+server re-checks every entry with ArcFace R50. `MBF_MATCH_THRESHOLD` (0.40) is **provisional**: measure it
+with `.venv/bin/python server/calibrate.py <folder of per-person photos>`.
+
+**Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, identity
+checks at sign-up, changing the default password, and authentication on the web admin endpoints
+(`/api/enroll`, `/api/users` are open to anyone who can reach the server).
+
+## Tests
+    uv pip install -r requirements-dev.txt && .venv/bin/python -m pytest     # server
+    ios/test.sh        # FaceCore on this Mac (Mac Catalyst)
+    ios/typecheck.sh   # app sources
+The parity test needs five or more face PNGs in `ios/fixtures/faces/` (never committed), then
+`.venv/bin/python server/export_fixtures.py`; without them it is skipped.
+
 ## Model licence
 InsightFace code is MIT, but its pretrained models (`det_*`, `w600k_*`) are **for non-commercial research
 only** (upstream README, "License"). Do not ship this prototype commercially with them.
