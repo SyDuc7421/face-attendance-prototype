@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct FaceApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -13,12 +14,25 @@ struct FaceApp: App {
                     NavigationStack { EnrollView() }
                 } else {
                     TabView {
+                        NavigationStack { AttendanceView() }
+                            .tabItem { Label("Điểm danh", systemImage: "faceid") }
+                        NavigationStack { QueueView() }
+                            .tabItem { Label("Lượt offline", systemImage: "tray.and.arrow.up") }
+                            .badge(model.pendingCount)
                         NavigationStack { EnrollView() }
                             .tabItem { Label("Đăng ký", systemImage: "person.crop.circle.badge.plus") }
                     }
                 }
             }
             .environmentObject(model)
+        }
+        .onChange(of: phase) { phase in
+            if phase == .active { Task { await model.refresh() } }
+            if phase == .background && model.pendingCount > 0 { BackgroundSync.schedule() }
+        }
+        .backgroundTask(.appRefresh(BackgroundSync.identifier)) {
+            await model.sync()
+            if await model.pendingCount > 0 { BackgroundSync.schedule() }
         }
     }
 }

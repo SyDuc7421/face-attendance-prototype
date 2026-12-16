@@ -29,6 +29,8 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Dùng camera để đăng ký khuôn mặt và điểm danh.
+        BGTaskSchedulerPermittedIdentifiers: [local.faceattendance.sync]
+        UIBackgroundModes: [fetch]
         NSLocalNetworkUsageDescription: Kết nối tới server điểm danh trong mạng nội bộ.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

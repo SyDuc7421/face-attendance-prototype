@@ -76,9 +76,9 @@ struct SignOutButton: View {
 
     var body: some View {
         Button("Đăng xuất") {
-            if model.waiting > 0 { confirming = true } else { model.signOut() }
+            if model.pendingCount > 0 { confirming = true } else { model.signOut() }
         }
-        .confirmationDialog("Còn \(model.waiting) lượt chưa gửi", isPresented: $confirming, titleVisibility: .visible) {
+        .confirmationDialog("Còn \(model.pendingCount) lượt chưa gửi", isPresented: $confirming, titleVisibility: .visible) {
             Button("Xoá và đăng xuất", role: .destructive) { model.signOut() }
             Button("Huỷ", role: .cancel) {}
         } message: {

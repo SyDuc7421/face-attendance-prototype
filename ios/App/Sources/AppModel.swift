@@ -7,6 +7,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var user: User?
     @Published var needsLogin = false
     @Published var serverURL: String
+    @Published private(set) var pendingCount = 0
+    @Published private(set) var history: [HistoryEntry] = []
+    @Published private(set) var syncMessage = ""
+    /// A network path exists and the last request reached the server.
+    var online: Bool { hasNetwork && serverReachable }
+    @Published private var hasNetwork = true
+    @Published private var serverReachable = true
 
     let secrets = KeychainStore()
     let templates: TemplateStore
@@ -14,6 +21,8 @@ final class AppModel: ObservableObject {
     let pipeline: FacePipeline
 
     private(set) var api: APIClient
+    private var services: (user: String, attendance: AttendanceService, sync: SyncService)?
+    private let connectivity = Connectivity()
 
     init() {
         let defaults = UserDefaults.standard
@@ -30,11 +39,19 @@ final class AppModel: ObservableObject {
         } catch {
             fatalError("Không khởi động được: \(error)")    // broken install: models or storage missing
         }
+        reload()
+        connectivity.start { [weak self] available in
+            Task { @MainActor in
+                self?.hasNetwork = available
+                if available { await self?.refresh() }
+            }
+        }
     }
 
     func signIn(code: String, name: String?, password: String) async throws {
         guard let url = URL(string: serverURL), url.host != nil else { throw APIError.server(0, "Địa chỉ server không hợp lệ") }
         api = APIClient(baseURL: url, store: secrets)
+        services = nil
         UserDefaults.standard.set(serverURL, forKey: "serverURL")
         let session = if let name {
             try await api.signup(code: code, name: name, password: password)
@@ -43,20 +60,69 @@ final class AppModel: ObservableObject {
         }
         save(session.user)
         needsLogin = false
+        await refresh()
+    }
+
+    /// On launch, on returning to the foreground and when the network comes back.
+    func refresh() async {
         await refreshTemplate()
+        await sync()
+    }
+
+    func checkIn(_ frame: CGImage) async throws -> Outcome {
+        let services = try currentServices()
+        let outcome = try await services.attendance.check(frame: BGRImage(cgImage: frame), jpeg: frame.jpeg)
+        switch outcome {
+        case .online: serverReachable = true
+        case .queued:
+            serverReachable = false
+            BackgroundSync.schedule()
+        case .rejected: break
+        }
+        reload()
+        return outcome
+    }
+
+    func sync() async {
+        guard !needsLogin, let services = try? currentServices() else { return }
+        let report = await services.sync.syncNow()
+        if report.needsLogin { needsLogin = true }
+        if report.sent > 0 || report.offline { serverReachable = !report.offline }
+        syncMessage = report.error ?? ""
+        reload()
+    }
+
+    func reload() {
+        history = user.flatMap { try? queue.history(userCode: $0.code).reversed() } ?? []
+        pendingCount = history.filter { $0.status == nil }.count
+    }
+
+    private func currentServices() throws -> (user: String, attendance: AttendanceService, sync: SyncService) {
+        guard let user else { throw APIError.unauthorized }
+        if let services, services.user == user.code { return services }
+        let made = (user.code,
+                    AttendanceService(api: api, queue: queue, templates: templates, analyzer: pipeline,
+                                      userCode: user.code),
+                    SyncService(api: api, queue: queue, userCode: user.code))
+        services = made
+        return made
     }
 
     /// Fetches the user's own template so offline check-in works; keeps the old one if unreachable.
     func refreshTemplate() async {
         guard let user else { return }
         do {
-            try templates.save(await api.template(), userCode: user.code)
+            let template = try await api.template()
+            serverReachable = true
+            try templates.save(template, userCode: user.code)
             save(User(id: user.id, code: user.code, name: user.name, hasTemplate: true))
         } catch APIError.noTemplate {
             try? templates.clear()
             save(User(id: user.id, code: user.code, name: user.name, hasTemplate: false))
         } catch APIError.unauthorized {
             needsLogin = true
+        } catch APIError.offline {
+            serverReachable = false
         } catch {}
     }
 
@@ -68,10 +134,8 @@ final class AppModel: ObservableObject {
         try? secrets.set(nil, "token")
         save(nil)
         needsLogin = false
-    }
-
-    var waiting: Int {
-        user.flatMap { try? queue.pending(userCode: $0.code).count } ?? 0
+        services = nil
+        reload()
     }
 
     private func save(_ user: User?) {
