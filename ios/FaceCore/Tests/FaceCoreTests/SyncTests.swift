@@ -6,10 +6,12 @@ final class SyncTests: XCTestCase {
     var queue: OfflineQueue!
     var sync: SyncService!
     var batches: [[String]] = []
+    let queueURL = temporaryDB()
+    var api: APIClient!
 
     override func setUpWithError() throws {
-        queue = try OfflineQueue(dbURL: temporaryDB(), secrets: secrets)
-        let api = APIClient(baseURL: URL(string: "http://server.test")!, session: StubProtocol.session(), store: secrets)
+        queue = try OfflineQueue(dbURL: queueURL, secrets: secrets)
+        api = APIClient(baseURL: URL(string: "http://server.test")!, session: StubProtocol.session(), store: secrets)
         sync = SyncService(api: api, queue: queue, userCode: "A", clock: Clock().device)
     }
 
@@ -42,6 +44,20 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(batches.map(\.count), [20, 20, 5])
         XCTAssertEqual([report.sent, report.remaining], [45, 0])
         XCTAssertEqual(try remaining(), 0)
+    }
+
+    func testUnreadableEntriesAreReportedAndKept() async throws {
+        try fill(2)
+        try secrets.set(Data(repeating: 1, count: 32), "queue-key")     // e.g. restored onto a new phone
+        queue = try OfflineQueue(dbURL: queueURL, secrets: secrets)
+        try queue.add(pendingItem("id100", at: 100), frame: Data([1]))
+        sync = SyncService(api: api, queue: queue, userCode: "A", clock: Clock().device)
+        serve()
+
+        let report = await sync.syncNow()
+
+        XCTAssertEqual(batches, [["id100"]])
+        XCTAssertEqual([report.sent, report.unreadable, report.remaining], [1, 2, 2])
     }
 
     func testUnansweredEntryStaysQueued() async throws {

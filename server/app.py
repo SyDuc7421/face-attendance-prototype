@@ -154,13 +154,16 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
         r = {"filename": filename, "faces": n, "liveness": round(live, 3)}
         if err is None and n > 1:
             err = "multiple_faces"
+        mobile = None
+        if err is None:
+            mobile = engine.embed_mobile(img)
+            if mobile is None:      # a photo the phone's model cannot use would leave offline check-in empty
+                err = "no_face"
         if err:
             r.update(accepted=False, reason=err)
         else:
             vecs.append(engine.recognizer.embed(img, face.kps))
-            mobile = engine.embed_mobile(img)
-            if mobile is not None:
-                mobile_vecs.append(mobile)
+            mobile_vecs.append(mobile)
             r.update(accepted=True, bbox=bbox_json(face))
         results.append(r)
     if len(vecs) < 3:

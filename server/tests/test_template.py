@@ -69,3 +69,14 @@ def test_user_with_only_old_vectors_has_no_template(client):
 def test_user_list_counts_each_photo_once(client):
     web_enroll(client, "ann", 1)
     assert client.get("/api/users").json()[0]["samples"] == 3
+
+
+def test_no_success_without_a_template_for_the_phone(client, monkeypatch):
+    headers = signup(client)
+    monkeypatch.setattr(app_module.engine, "embed_mobile", lambda img: None)
+
+    out = enroll(client, headers, 1).json()
+
+    assert out["ok"] is False
+    assert [f["reason"] for f in out["frames"]] == ["no_face"] * 3
+    assert app_module.db.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0] == 0

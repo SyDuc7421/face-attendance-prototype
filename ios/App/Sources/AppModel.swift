@@ -91,7 +91,9 @@ final class AppModel: ObservableObject {
         let report = await services.sync.syncNow()
         if report.needsLogin { needsLogin = true }
         if report.sent > 0 || report.offline { serverReachable = !report.offline }
-        syncMessage = report.error ?? ""
+        syncMessage = report.unreadable > 0
+            ? "\(report.unreadable) check-in(s) cannot be read on this device (restored from a backup?) and cannot be sent."
+            : report.error ?? ""
         reload()
     }
 

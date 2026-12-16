@@ -3,6 +3,7 @@ import Foundation
 public struct SyncReport: Equatable {
     public var sent = 0
     public var remaining = 0
+    public var unreadable = 0       // frame cannot be decrypted on this device; kept, never sent
     public var needsLogin = false
     public var offline = false
     public var error: String?
@@ -37,9 +38,13 @@ public actor SyncService {
         do {
             let pending = try queue.pending(userCode: userCode)
             for start in stride(from: 0, to: pending.count, by: Self.batchSize) {
-                let items = Array(pending[start..<min(start + Self.batchSize, pending.count)])
                 var frames: [String: Data] = [:]
-                for item in items { frames[item.clientId] = try? queue.frame(clientID: item.clientId) }
+                let items = pending[start..<min(start + Self.batchSize, pending.count)].filter { item in
+                    frames[item.clientId] = try? queue.frame(clientID: item.clientId)
+                    if frames[item.clientId] == nil { report.unreadable += 1 }
+                    return frames[item.clientId] != nil
+                }
+                if items.isEmpty { continue }
                 let request = BatchRequest(sentAt: clock.now(), monoSent: clock.monotonic(),
                                            bootId: clock.bootID(), items: items)
                 for result in try await api.batch(request, frames: frames) where frames[result.clientId] != nil {
