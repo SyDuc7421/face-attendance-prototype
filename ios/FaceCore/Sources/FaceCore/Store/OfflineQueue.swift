@@ -62,7 +62,8 @@ public final class OfflineQueue: @unchecked Sendable {
                 [result.status, result.reason, clientID])
     }
 
-    public func wipe() throws { try run("DELETE FROM queue") }
+    /// Sign-out: removes this user's entries only, never another account's unsent ones.
+    public func wipe(userCode: String) throws { try run("DELETE FROM queue WHERE user_code=?", [userCode]) }
 
     private func run(_ sql: String, _ values: [Any?] = []) throws {
         _ = try run(sql, values) { _ in () }

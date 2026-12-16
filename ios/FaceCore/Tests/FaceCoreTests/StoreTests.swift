@@ -34,8 +34,17 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual([done.status, done.reason], ["rejected", "spoof"])
         XCTAssertThrowsError(try queue.frame(clientID: "1"))
 
-        try queue.wipe()
-        XCTAssertEqual(try queue.history(userCode: "A").count, 0)
+    }
+
+    func testWipeOnlyRemovesThatUsersEntries() throws {
+        let queue = try OfflineQueue(dbURL: temporaryDB(), secrets: MemoryStore())
+        try queue.add(pendingItem("1", user: "A"), frame: frame)
+        try queue.add(pendingItem("2", user: "B"), frame: frame)
+
+        try queue.wipe(userCode: "B")
+
+        XCTAssertEqual(try queue.history(userCode: "B").count, 0)
+        XCTAssertEqual(try queue.pending(userCode: "A").map(\.clientId), ["1"])
     }
 
     func testTemplateStorePerUser() throws {
