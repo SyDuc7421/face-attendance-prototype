@@ -60,8 +60,7 @@ def build_router(core) -> APIRouter:
         if not code or not name or not password:
             raise HTTPException(400, "Username, name and password are required")
         auth.require_valid_username(code)
-        if len(password.encode()) > auth.MAX_PASSWORD_BYTES:
-            raise HTTPException(400, "Password is too long")
+        auth.require_valid_password(password)
         with core.db_lock:
             if database.find_user(core.db, code):
                 raise HTTPException(409, "That username is already taken")
@@ -215,7 +214,7 @@ def build_router(core) -> APIRouter:
 
 
 def set_default_passwords(conn) -> None:
-    """Accounts created by the web admin start with password == code (change before real use)."""
+    """Accounts from before passwords existed start with password == code (change before real use)."""
     for user_id, code in conn.execute("SELECT id, code FROM users WHERE password_hash IS NULL").fetchall():
         conn.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(code), user_id))
     conn.commit()

@@ -61,6 +61,7 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
-def web_enroll(client, code: str, person: int, name: str = "An"):
+def web_enroll(client, code: str, person: int, name: str = "An", password: str | None = None):
     files = [("files", (f"{i}.png", frame(person), "image/png")) for i in range(3)]
-    return client.post("/api/enroll", data={"code": code, "name": name}, files=files).json()
+    return client.post("/api/enroll", data={"code": code, "name": name, "password": password or code},
+                       files=files).json()

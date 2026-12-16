@@ -24,7 +24,9 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
 return 503. Accounts are identified by a username (3-32 characters: letters, numbers, `.` `_` `-`; case is ignored),
 sent as the `code` field. People enrolled before this rule keep their old code as username.
-People enrolled from the web get a password equal to their username — **change this before any real use**.
+The web admin sets an initial password when enrolling a new person; enrolling an existing username again never
+changes it. Accounts created before passwords existed have a password equal to their username — **there is no
+way to change a password yet, so add one before any real use**.
 
 ## iOS app
 Needs a Mac with Xcode and `brew install xcodegen`.
@@ -44,7 +46,7 @@ server re-checks every entry with ArcFace R50. `MBF_MATCH_THRESHOLD` (0.40) is *
 with `.venv/bin/python server/calibrate.py <folder of per-person photos>`.
 
 **Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, identity
-checks at sign-up, changing the default password, and authentication on the web admin endpoints
+checks at sign-up, a way to change passwords, and authentication on the web admin endpoints
 (`/api/enroll`, `/api/users` are open to anyone who can reach the server).
 
 ## Tests

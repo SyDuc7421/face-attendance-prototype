@@ -21,6 +21,13 @@ def require_valid_username(username: str) -> None:
         raise HTTPException(400, "Username must be 3-32 characters: letters, numbers, . _ -")
 
 
+def require_valid_password(password: str) -> None:
+    if not password:
+        raise HTTPException(400, "A password is required for a new account")
+    if len(password.encode()) > MAX_PASSWORD_BYTES:
+        raise HTTPException(400, "Password is too long")
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode()[:MAX_PASSWORD_BYTES], bcrypt.gensalt()).decode()
 

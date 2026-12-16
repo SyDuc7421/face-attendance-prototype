@@ -72,10 +72,31 @@ def test_without_secret_auth_is_503_and_web_still_works(client, monkeypatch):
     assert out.status_code == 200
 
 
-def test_web_enrolled_user_logs_in_with_code(client):
-    web_enroll(client, "nv01", 1)
-    body = login(client, code="nv01", password="nv01").json()
-    assert body["user"]["has_template"] is True
+def web_enroll_raw(client, code, **fields):
+    files = [("files", (f"{i}.png", frame(1), "image/png")) for i in range(3)]
+    return client.post("/api/enroll", data={"code": code, "name": "An", **fields}, files=files)
+
+
+def test_web_enrolled_user_logs_in_with_the_password_the_admin_set(client):
+    assert web_enroll_raw(client, "nv01", password="first-pass").json()["ok"]
+    assert login(client, code="nv01", password="nv01").status_code == 401
+    assert login(client, code="nv01", password="first-pass").json()["user"]["has_template"] is True
+
+
+@pytest.mark.parametrize("fields", [{}, {"password": ""}, {"password": "x" * 73}])
+def test_web_enroll_needs_a_usable_password_for_a_new_account(client, fields):
+    response = web_enroll_raw(client, "nv01", **fields)
+    assert response.status_code == 400 and "assword" in response.json()["detail"]
+    assert client.get("/api/users").json() == []
+
+
+def test_web_enroll_never_changes_an_existing_password(client):
+    web_enroll_raw(client, "nv01", password="first-pass")
+    assert web_enroll_raw(client, "nv01").json()["ok"]
+    out = web_enroll_raw(client, "NV01", password="takeover").json()
+    assert out["ok"] and "password was not changed" in out["message"]
+    assert login(client, code="nv01", password="takeover").status_code == 401
+    assert login(client, code="nv01", password="first-pass").status_code == 200
 
 
 def test_preexisting_user_gets_default_password_at_startup(tmp_path, monkeypatch):

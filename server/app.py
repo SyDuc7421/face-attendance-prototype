@@ -137,16 +137,28 @@ def pose(file: UploadFile = File(...)):
 
 
 @app.post("/api/enroll")
-def enroll(code: str = Form(...), name: str = Form(...), files: list[UploadFile] = File(...)):
-    """Register a person from several frames. Frames failing quality/liveness are skipped."""
-    return enroll_frames(code, name, [(f.filename, f.file.read()) for f in files])
+def enroll(code: str = Form(...), name: str = Form(...), password: str = Form(""),
+           files: list[UploadFile] = File(...)):
+    """Register a person from several frames. Frames failing quality/liveness are skipped.
+    `password` is required for a new account and never changes an existing one: this endpoint has no sign-in."""
+    return enroll_frames(code, name, [(f.filename, f.file.read()) for f in files], password)
 
 
-def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict:
+def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], password: str = "") -> dict:
     """Shared by the web admin and the app's self-enrolment. `frames` is [(filename, image bytes)]."""
     code, name = code.strip(), name.strip()
     if not code or not name:
         raise HTTPException(400, "Username and name are required")
+
+    def find_account():     # hold db_lock
+        account = database.find_user(db, code)
+        if account is None:
+            auth.require_valid_username(code)
+            auth.require_valid_password(password)
+        return account
+
+    with db_lock:
+        find_account()      # report a bad username or password before the slow photo checks
     results, vecs, mobile_vecs = [], [], []
     for filename, data in frames:
         img = decode(data)
@@ -175,11 +187,9 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
     mean /= np.linalg.norm(mean)
     uid, sim = match(mean)
     with db_lock:
-        existing = database.find_user(db, code)
+        existing = find_account()
         if existing:
             code = existing[1]      # keep the account's own spelling
-        else:
-            auth.require_valid_username(code)
         if uid is not None and sim >= DUP_THRESHOLD and (existing is None or existing[0] != uid):
             c, n_ = user_names[uid]
             return {"ok": False, "frames": results,
@@ -188,17 +198,18 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]]) -> dict
             user_id = existing[0]
             db.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
         else:
-            cur = db.execute("INSERT INTO users(code,name,created_at) VALUES(?,?,?)",
-                             (code, name, datetime.now().isoformat(timespec="seconds")))
+            cur = db.execute("INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
+                             (code, name, datetime.now().isoformat(timespec="seconds"),
+                              auth.hash_password(password)))
             user_id = cur.lastrowid
-            mobile_api.set_default_passwords(db)
         db.executemany("INSERT INTO embeddings(user_id,vec,model) VALUES(?,?,?)",
                        [(user_id, v.tobytes(), "arcface_r50") for v in vecs]
                        + [(user_id, v.tobytes(), "mbf") for v in mobile_vecs])
         db.commit()
         reload_gallery()
     return {"ok": True, "user_id": user_id, "accepted": len(vecs), "frames": results,
-            "message": f"Enrolled {name} ({code}) with {len(vecs)} photos."}
+            "message": f"Enrolled {name} ({code}) with {len(vecs)} photos."
+                       + (" This account already existed, its password was not changed." if existing and password else "")}
 
 
 @app.post("/api/attendance")

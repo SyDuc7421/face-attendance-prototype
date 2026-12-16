@@ -19,7 +19,7 @@ def login(client, username, password="pw123456"):
 
 def web_post(client, username):
     files = [("files", (f"{i}.png", frame(1), "image/png")) for i in range(3)]
-    return client.post("/api/enroll", data={"code": username, "name": "An"}, files=files)
+    return client.post("/api/enroll", data={"code": username, "name": "An", "password": "pw123456"}, files=files)
 
 
 @pytest.mark.parametrize("username", ["ab", "a" * 33, "an nguyen", "ân.ng", "an@x", "ann\n2"])

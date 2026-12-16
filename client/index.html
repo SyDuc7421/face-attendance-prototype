@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Face check-in</title>
+<title>Admin Platform</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -250,7 +250,7 @@
 
 <header>
   <div class="bar">
-    <div class="brand"><svg><use href="#i-face"/></svg>Face check-in</div>
+    <div class="brand"><svg><use href="#i-face"/></svg>Admin Platform</div>
     <div role="tablist" aria-label="Sections">
       <button role="tab" id="t-att" aria-controls="p-att" aria-selected="true">Check in</button>
       <button role="tab" id="t-enr" aria-controls="p-enr" aria-selected="false" tabindex="-1">Enroll</button>
@@ -372,6 +372,7 @@
         <div class="card-b">
           <label class="field"><span>Username</span><input type="text" id="enrCode" placeholder="e.g. an.nguyen" autocomplete="off"></label>
           <label class="field"><span>Full name</span><input type="text" id="enrName" placeholder="e.g. Nguyen Van An" autocomplete="off"></label>
+          <label class="field"><span>Initial password</span><input type="text" id="enrPass" placeholder="For the app; required for a new username" maxlength="72" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <div class="actions">
             <button class="btn primary" id="enrSubmit" type="button" disabled>Enroll</button>
             <button class="btn" id="enrClear" type="button">Clear photos</button>
@@ -691,16 +692,16 @@ $("enrClear").onclick = () => { shots = []; renderShots(); document.querySelecto
 $("enrSubmit").onclick = async () => {
   const code = $("enrCode").value.trim(), name = $("enrName").value.trim();
   if (!code || !name) { note("Enter both username and name.", "err"); (code ? $("enrName") : $("enrCode")).focus(); return; }
-  const fd = new FormData(); fd.append("code", code); fd.append("name", name);
+  const fd = new FormData(); fd.append("code", code); fd.append("name", name); fd.append("password", $("enrPass").value);
   shots.forEach((s, i) => fd.append("files", s.blob, `shot${i}.jpg`));
   busy = true; $("enrSubmit").disabled = true; note("Uploading photos…");
   try {
     const r = await fetch(API + "/api/enroll", { method: "POST", body: fd });
-    if (!r.ok) throw new Error((await r.text()) || r.status);
+    if (!r.ok) { const t = await r.text(); let m = t || r.status; try { m = JSON.parse(t).detail || m; } catch {} throw new Error(m); }
     const d = await r.json();
     d.frames.forEach((f, i) => { if (shots[i]) { shots[i].state = f.accepted ? "good" : "bad"; shots[i].note = f.accepted ? "OK" : (REASON[f.reason] || f.reason); } });
     renderShots(); note(d.message, d.ok ? "ok" : "err");
-    if (d.ok) { $("enrCode").value = ""; $("enrName").value = ""; }
+    if (d.ok) { $("enrCode").value = ""; $("enrName").value = ""; $("enrPass").value = ""; }
   } catch (e) { note("Could not send: " + e.message, "err"); }
   busy = false; $("enrSubmit").disabled = shots.length < 3;
 };
