@@ -12,6 +12,7 @@ import bcrypt
 from fastapi import Header, HTTPException, Request
 
 TOKEN_TTL = 30 * 86400          # long enough to stay signed in through an offline period
+ADMIN_TOKEN_TTL = 12 * 3600     # web admin: one working day
 MAX_PASSWORD_BYTES = 72         # bcrypt limit
 USERNAME = re.compile(r"[A-Za-z0-9._-]{3,32}")   # for new accounts; older codes stay as they are
 
@@ -44,8 +45,9 @@ def secret() -> bytes:
     return value.encode()
 
 
-def _sign(payload: str) -> str:
-    mac = hmac.new(secret(), payload.encode(), hashlib.sha256).digest()
+def _sign(payload: str, scope: str = "") -> str:
+    """`scope` keeps an app token from passing as an admin token, and back."""
+    mac = hmac.new(secret(), (scope + payload).encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(mac).decode().rstrip("=")
 
 
@@ -54,17 +56,31 @@ def make_token(user_id: int, now: float) -> str:
     return f"{payload}.{_sign(payload)}"
 
 
-def current_user(request: Request, authorization: str = Header("")) -> int:
-    """FastAPI dependency: id of the signed-in, still existing user."""
+def make_admin_token(admin_id: int, now: float) -> str:
+    payload = f"{admin_id}.{int(now + ADMIN_TOKEN_TTL)}"
+    return f"{payload}.{_sign(payload, 'admin.')}"
+
+
+def _signed_in(request: Request, authorization: str, scope: str, table: str) -> int:
     scheme, _, token = authorization.partition(" ")
     payload, _, signature = token.rpartition(".")
-    if scheme != "Bearer" or not hmac.compare_digest(signature.encode(), _sign(payload).encode()):
+    if scheme != "Bearer" or not hmac.compare_digest(signature.encode(), _sign(payload, scope).encode()):
         raise HTTPException(401, "Not signed in")
-    user_id, expires = (int(part) for part in payload.split("."))
+    account_id, expires = (int(part) for part in payload.split("."))
     if time.time() >= expires:
         raise HTTPException(401, "Your session has expired")
     with request.app.state.db_lock:     # one shared SQLite connection for every worker thread
-        exists = request.app.state.db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone()
+        exists = request.app.state.db.execute(f"SELECT 1 FROM {table} WHERE id=?", (account_id,)).fetchone()
     if not exists:
         raise HTTPException(401, "This account no longer exists")
-    return user_id
+    return account_id
+
+
+def current_user(request: Request, authorization: str = Header("")) -> int:
+    """FastAPI dependency: id of the signed-in, still existing user."""
+    return _signed_in(request, authorization, "", "users")
+
+
+def current_admin(request: Request, authorization: str = Header("")) -> int:
+    """FastAPI dependency: id of the signed-in, still existing web admin."""
+    return _signed_in(request, authorization, "admin.", "admins")

@@ -16,3 +16,5 @@ ios/App/Info.plist
 ios/App/FaceAttendance.entitlements
 ios/App/Signing.local.xcconfig
 .DS_Store
+# secrets for docker compose
+.env

@@ -53,11 +53,20 @@ class FakeEngine:
         return Face(np.array([220, 140, 220 + size, 140 + size], np.float32), 0.9, kps), 1
 
 
+ADMIN = {"username": "admin", "password": "admin-pass"}
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    """Signed in as the seeded web admin; per-request headers override it."""
+    monkeypatch.setenv("TOKEN_SECRET", "test-secret")
+    monkeypatch.setenv("ADMIN_USERNAME", ADMIN["username"])
+    monkeypatch.setenv("ADMIN_PASSWORD", ADMIN["password"])
     monkeypatch.setattr(app_module, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(app_module, "FaceEngine", FakeEngine)
     with TestClient(app_module.app) as c:
+        token = c.post("/api/admin/login", data=ADMIN).json()["token"]
+        c.headers["Authorization"] = f"Bearer {token}"
         yield c
 
 

@@ -14,10 +14,11 @@ from datetime import datetime
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import admin_api
 import auth
 import db as database
 import mobile_api
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI):
     global engine, db
     db = database.connect(DB_PATH)
     mobile_api.set_default_passwords(db)
+    admin_api.seed_admin(db)
     app.state.db, app.state.db_lock = db, db_lock
     reload_gallery()
     engine = FaceEngine()
@@ -75,6 +77,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Face Attendance Prototype", lifespan=lifespan)
 app.include_router(mobile_api.build_router(sys.modules[__name__]))
+app.include_router(admin_api.build_router(sys.modules[__name__]))
+ADMIN = [Depends(auth.current_admin)]     # web admin pages: Enroll and Data
 
 
 def decode(upload_bytes: bytes) -> np.ndarray:
@@ -115,7 +119,7 @@ def health():
             "match_threshold": MATCH_THRESHOLD, "liveness_threshold": LIVENESS_THRESHOLD}
 
 
-@app.post("/api/pose")
+@app.post("/api/pose", dependencies=ADMIN)
 def pose(file: UploadFile = File(...)):
     """Cheap per-frame head-pose probe for guided enrollment (detector only, no liveness/embedding).
     yaw > 0: head turned to the person's own left. pitch = nose position between eyes and mouth
@@ -136,15 +140,15 @@ def pose(file: UploadFile = File(...)):
             "pitch": round(float((nose[1] - eye_mid[1]) / drop), 3)}
 
 
-@app.post("/api/enroll")
+@app.post("/api/enroll", dependencies=ADMIN)
 def enroll(code: str = Form(...), name: str = Form(...), password: str = Form(""),
            files: list[UploadFile] = File(...)):
     """Register a person from several frames. Frames failing quality/liveness are skipped.
-    `password` is required for a new account and never changes an existing one: this endpoint has no sign-in."""
+    `password` is required for a new account and never changes an existing one."""
     return enroll_frames(code, name, [(f.filename, f.file.read()) for f in files], password)
 
 
-@app.post("/api/users/{user_id}/samples")
+@app.post("/api/users/{user_id}/samples", dependencies=ADMIN)
 def replace_samples(user_id: int, files: list[UploadFile] = File(...)):
     """Swap all of a person's face samples for new ones. If the new photos are refused, the old samples stay."""
     with db_lock:
@@ -265,7 +269,7 @@ def attendance(file: UploadFile = File(...)):
     return out
 
 
-@app.get("/api/users")
+@app.get("/api/users", dependencies=ADMIN)
 def users():
     with db_lock:
         rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id)
@@ -274,7 +278,7 @@ def users():
     return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4]} for r in rows]
 
 
-@app.delete("/api/users/{user_id}")
+@app.delete("/api/users/{user_id}", dependencies=ADMIN)
 def delete_user(user_id: int):
     with db_lock:
         db.execute("PRAGMA foreign_keys=ON")
@@ -284,7 +288,7 @@ def delete_user(user_id: int):
     return {"ok": True}
 
 
-@app.get("/api/logs")
+@app.get("/api/logs", dependencies=ADMIN)
 def logs(limit: int = 100, all: bool = False):
     """Accepted attendance only; `all=1` also lists rejected and repeated offline entries."""
     where = "" if all else "WHERE l.status='accepted'"

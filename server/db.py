@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS embeddings(
 CREATE TABLE IF NOT EXISTS logs(
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     ts TEXT NOT NULL, similarity REAL NOT NULL, liveness REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS admins(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
 """
 
 # columns added after the first release; applied to old and new databases alike

@@ -1,0 +1,10 @@
+.git
+.venv
+.scaffold
+ios
+docs
+models
+**/__pycache__
+**/*.db
+**/tests
+.env
