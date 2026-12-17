@@ -33,6 +33,18 @@ Check in itself stays open to anyone who can reach the server.
 
     cd server && TOKEN_SECRET=$(openssl rand -hex 32) ADMIN_USERNAME=admin ADMIN_PASSWORD='<long password>' uvicorn app:app --host 0.0.0.0 --port 8000
 
+## Docker
+Two containers: `admin-platform` (nginx: the web client, and `/api/` passed on) and `face-detect-service`
+(FastAPI + models, downloaded at build time). The database lives in the `data` volume.
+
+    cp .env.example .env      # fill in TOKEN_SECRET and ADMIN_PASSWORD
+    docker compose up -d --build
+    # open http://<server>/ (HTTP_PORT in .env, default 80)
+
+The camera needs HTTPS outside localhost: put a TLS proxy (Caddy, or the host's own) in front of port 80.
+The iOS app uses the same address. `face-detect-service` takes about 430 MB of RAM once running, and keep it to one
+worker: each worker loads its own copy of the models.
+
 ## Accounts (iOS app)
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
 return 503. Accounts are identified by a username (3-32 characters: letters, numbers, `.` `_` `-`; case is ignored),
@@ -83,4 +95,5 @@ only** (upstream README, "License"). Do not ship this prototype commercially wit
     server/engine.py   SCRFD + ArcFace + MiniFASNet wrappers (onnxruntime only)
     server/app.py      FastAPI + SQLite (users, embeddings, logs), in-memory gallery matrix
     server/admin_api.py  web admin seed and sign-in
+    server/Dockerfile, docker-compose.yml, deploy/nginx.conf   containers
     client/index.html  single-page UI: Check in / Enroll / Data
