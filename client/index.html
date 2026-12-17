@@ -82,8 +82,8 @@
   .actions { display:flex; gap:8px; flex-wrap:wrap; }
   label.field { display:block; font-size:13.5px; font-weight:600; margin-bottom:14px; }
   label.field > span { display:block; margin-bottom:5px; }
-  input[type=text], input[type=search] { width:100%; padding:10px 12px; border:1.5px solid var(--line); border-radius:7px; background:var(--sheet-2); font-weight:400; }
-  input[type=text]:hover, input[type=search]:hover { border-color:var(--mute); }
+  input[type=text], input[type=search], input[type=password] { width:100%; padding:10px 12px; border:1.5px solid var(--line); border-radius:7px; background:var(--sheet-2); font-weight:400; }
+  input[type=text]:hover, input[type=search]:hover, input[type=password]:hover { border-color:var(--mute); }
   input::placeholder { color:var(--mute); opacity:.75; }
 
   /* ---------- camera stage (viewfinder) ---------- */
@@ -234,6 +234,9 @@
   .pill { display:inline-block; padding:1px 9px; border-radius:6px; font:500 12.5px var(--mono); background:var(--sheet-2); border:1px solid var(--line); }
   .pill.good { background:var(--ok-soft); color:var(--ok); border-color:transparent; }
   input.search { width:250px; max-width:100%; }
+  .login { max-width:380px; margin:48px auto; }
+  .admin { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--mute); }
+  .admin[hidden] { display:none; }
   .data-stack { display:flex; flex-direction:column; gap:24px; }
 
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
@@ -253,10 +256,12 @@
     <div class="brand"><svg><use href="#i-face"/></svg>Admin Platform</div>
     <div role="tablist" aria-label="Sections">
       <button role="tab" id="t-att" aria-controls="p-att" aria-selected="true">Check in</button>
-      <button role="tab" id="t-enr" aria-controls="p-enr" aria-selected="false" tabindex="-1">Enroll</button>
-      <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1">Data</button>
+      <button role="tab" id="t-enr" aria-controls="p-enr" aria-selected="false" tabindex="-1" hidden>Enroll</button>
+      <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1" hidden>Data</button>
     </div>
     <div class="server" id="server"><i></i><span id="serverTxt">Connecting to server…</span></div>
+    <div class="admin" id="adminBox" hidden><span id="adminName"></span><button class="btn sm" id="adminOut" type="button">Sign out</button></div>
+    <button class="btn sm" id="adminIn" type="button">Admin sign in</button>
   </div>
 </header>
 
@@ -415,6 +420,19 @@
     </div>
   </div>
 </section>
+
+<!-- =================== ADMIN SIGN IN (Enroll and Data) =================== -->
+<section id="p-login" hidden>
+  <form class="card login" id="loginForm">
+    <div class="card-h"><h2>Admin sign in</h2></div>
+    <div class="card-b">
+      <label class="field"><span>Username</span><input type="text" id="loginUser" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+      <label class="field"><span>Password</span><input type="password" id="loginPass" autocomplete="current-password" maxlength="72" required></label>
+      <div class="actions"><button class="btn primary" id="loginSubmit" type="submit">Sign in</button></div>
+      <div class="note" id="loginMsg" role="status" aria-live="polite">Enroll and Data are for admins only.</div>
+    </div>
+  </form>
+</section>
 </main>
 
 <script>
@@ -451,14 +469,52 @@ const REASON = { no_face:"No face", too_small:"Small or blurry", spoof:"Possible
 
 let cfg = { match_threshold: 0.4, liveness_threshold: 0.5 };
 
+/* ---------- admin sign-in: Enroll, Data and the today list need it ---------- */
+let admin = JSON.parse(localStorage.getItem("admin") || "null");   // { token, username }
+let wantedTab = null;
+function showAdmin() {   // Enroll and Data tabs exist only for a signed-in admin
+  $("adminBox").hidden = $("t-enr").hidden = $("t-data").hidden = !admin;
+  $("adminIn").hidden = !!admin; $("adminName").textContent = admin ? admin.username : "";
+}
+function signOut(msg) {
+  admin = null; localStorage.removeItem("admin"); showAdmin();
+  $("loginMsg").textContent = msg || "Enroll and Data are for admins only."; $("loginMsg").className = "note" + (msg ? " err" : "");
+  const t = tabs.find(t => $("t-" + t).getAttribute("aria-selected") === "true");
+  selectTab(msg ? t : "att");   // an ended session keeps the sign-in form on the tab it was on
+}
+async function adminFetch(path, opts = {}) {
+  if (!admin) throw new Error("Not signed in");
+  const r = await fetch(API + path, { ...opts, headers: { ...opts.headers, Authorization: "Bearer " + admin.token } });
+  if (r.status === 401) { signOut("Your admin session ended. Sign in again."); throw new Error("Not signed in"); }
+  return r;
+}
+$("adminOut").onclick = () => signOut();
+$("adminIn").onclick = () => { selectTab("data"); $("loginUser").focus(); };
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  const fd = new FormData(); fd.append("username", $("loginUser").value.trim()); fd.append("password", $("loginPass").value);
+  $("loginSubmit").disabled = true;
+  try {
+    const r = await fetch(API + "/api/admin/login", { method: "POST", body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.status);
+    admin = d; localStorage.setItem("admin", JSON.stringify(d)); $("loginPass").value = ""; showAdmin();
+    selectTab(wantedTab || "data");
+  } catch (err) { $("loginMsg").textContent = "Could not sign in: " + err.message; $("loginMsg").className = "note err"; }
+  $("loginSubmit").disabled = false;
+};
+
 /* ---------- tabs ---------- */
 const tabs = ["att", "enr", "data"];
 function selectTab(name, focus) {
+  const locked = name !== "att" && !admin;
   tabs.forEach(t => {
     const on = t === name, b = $("t-" + t);
-    b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; $("p-" + t).hidden = !on;
+    b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; $("p-" + t).hidden = !on || locked;
     if (on && focus) b.focus();
   });
+  $("p-login").hidden = !locked;
+  if (locked) { wantedTab = name; stopAtt(); closeEnrCam(); return; }
   if (name !== "att") stopAtt();
   if (name !== "enr") { closeEnrCam(); if (editing) { setEditing(null); clearShots(); } }
   if (name === "data") loadData();
@@ -466,6 +522,7 @@ function selectTab(name, focus) {
 }
 tabs.forEach(t => $("t-" + t).onclick = () => selectTab(t));
 document.querySelector("[role=tablist]").addEventListener("keydown", e => {
+  if (!admin) return;     // Check in is the only tab
   const i = tabs.findIndex(t => $("t-" + t).getAttribute("aria-selected") === "true");
   if (e.key === "ArrowRight") selectTab(tabs[(i + 1) % 3], true);
   if (e.key === "ArrowLeft") selectTab(tabs[(i + 2) % 3], true);
@@ -592,7 +649,9 @@ $("attFile").onchange = async e => {
 async function loadToday() {
   $("todayDate").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "numeric" });
   try {
-    const [logs, h] = await Promise.all([fetch(API + "/api/logs?limit=300").then(r => r.json()), fetch(API + "/api/health").then(r => r.json())]);
+    if (!admin) { $("statPresent").textContent = "–"; $("statBar").style.width = "0";
+      $("todayList").innerHTML = `<li class="empty">Sign in as admin to see who checked in today.</li>`; return; }
+    const [logs, h] = await Promise.all([adminFetch("/api/logs?limit=300").then(r => r.json()), fetch(API + "/api/health").then(r => r.json())]);
     const today = logs.filter(l => l.ts.startsWith(ymd(new Date())));
     const present = new Set(today.map(l => l.code)).size;
     $("statPresent").textContent = present; $("statTotal").textContent = h.users;
@@ -662,7 +721,7 @@ $("enrCapture").textContent = `Auto-capture ${STEPS.length} poses`;
 async function poseOf(token) {
   try {
     const fd = new FormData(); fd.append("file", await grab(enrVid, 480, 0.7), "p.jpg");
-    const r = await fetch(API + "/api/pose", { method: "POST", body: fd });
+    const r = await adminFetch("/api/pose", { method: "POST", body: fd });
     return token === capToken && r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -710,7 +769,7 @@ $("enrSubmit").onclick = async () => {
   shots.forEach((s, i) => fd.append("files", s.blob, `shot${i}.jpg`));
   busy = true; $("enrSubmit").disabled = $("enrCancel").disabled = true; note("Uploading photos…");
   try {
-    const r = await fetch(API + (target ? `/api/users/${target.id}/samples` : "/api/enroll"), { method: "POST", body: fd });
+    const r = await adminFetch(target ? `/api/users/${target.id}/samples` : "/api/enroll", { method: "POST", body: fd });
     if (!r.ok) { const t = await r.text(); let m = t || r.status; try { m = JSON.parse(t).detail || m; } catch {} throw new Error(m); }
     const d = await r.json(); if (target !== editing) throw new Error("the form changed while uploading. Check the Data tab for the result.");
     d.frames.forEach((f, i) => { if (shots[i]) { shots[i].state = f.accepted ? "good" : "bad"; shots[i].note = f.accepted ? "OK" : (REASON[f.reason] || f.reason); } });
@@ -732,7 +791,7 @@ function renderUsers() {
     || `<tr><td colspan="5" class="empty">${users.length ? "No matching results." : "Nobody is enrolled yet. Open the Enroll tab to add the first person."}</td></tr>`;
 }
 async function loadData() {
-  try { [users, logs] = await Promise.all([fetch(API + "/api/users").then(r => r.json()), fetch(API + "/api/logs?limit=200").then(r => r.json())]); }
+  try { [users, logs] = await Promise.all([adminFetch("/api/users").then(r => r.json()), adminFetch("/api/logs?limit=200").then(r => r.json())]); }
   catch { return; }
   renderUsers();
   $("logsBody").innerHTML = logs.map(l => `<tr><td class="mono">${esc(l.ts.replace("T", " "))}${l.suspicious_time ? ' <span class="pill">suspicious time</span>' : ""}</td><td>${esc(l.name)}</td><td class="mono">${esc(l.code)}</td>
@@ -745,7 +804,8 @@ $("usersBody").onclick = async e => {
   if (edit) { clearShots(); setEditing(edit); note(`New photos will replace all ${edit.samples} current samples. At least 3 usable photos are needed.`); selectTab("enr", true); return; }
   const id = e.target.dataset.del; if (!id) return;
   const u = users.find(x => x.id == id); if (!confirm(`Delete ${u ? u.name : "this person"} and all of their attendance log?`)) return;
-  await fetch(API + "/api/users/" + id, { method: "DELETE" }); loadData(); loadToday();
+  try { await adminFetch("/api/users/" + id, { method: "DELETE" }); } catch { return; }
+  loadData(); loadToday();
 };
 $("logsRefresh").onclick = loadData;
 $("logsCsv").onclick = () => {
@@ -766,6 +826,7 @@ async function health() {
   } catch { setServer(false, "Cannot reach the server"); }
 }
 render({ status: "idle" });
+showAdmin();
 health().then(loadToday);
 setInterval(health, 30000);
 </script>

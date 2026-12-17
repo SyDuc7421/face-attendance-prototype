@@ -15,11 +15,23 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 ## API
 | Method | Path | Purpose |
 |---|---|---|
+| POST | /api/admin/login | form: `username`, `password` → `token` (12 h) for the web admin |
 | POST | /api/enroll | form: `code`, `name`, `files[]` (>=3 valid frames). Quality + liveness gated, rejects duplicate faces |
 | POST | /api/attendance | form: `file` (one frame) → `status` = ok / already / unknown / spoof / no_face / too_small, plus bbox, name, similarity, liveness |
 | POST | /api/users/{id}/samples | form: `files[]` (>=3 valid frames). Replaces all of a person's samples; the old ones stay if the new photos are refused |
 | GET | /api/users, DELETE /api/users/{id} | list / remove people |
 | GET | /api/logs | attendance history |
+
+Everything except `/api/attendance`, `/api/health` and `/api/admin/login` needs `Authorization: Bearer <admin token>`.
+
+## Web admin
+Set `TOKEN_SECRET`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` before starting the server. At startup the admin is
+created if no admin has that username; an existing admin's password is never changed, so changing
+`ADMIN_PASSWORD` later does nothing. Admins live in their own table: they are not enrolled people and cannot sign
+in to the app. Until an admin signs in (header button), the web shows only Check in, without the today list;
+Check in itself stays open to anyone who can reach the server.
+
+    cd server && TOKEN_SECRET=$(openssl rand -hex 32) ADMIN_USERNAME=admin ADMIN_PASSWORD='<long password>' uvicorn app:app --host 0.0.0.0 --port 8000
 
 ## Accounts (iOS app)
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
@@ -49,8 +61,7 @@ server re-checks every entry with ArcFace R50. `MBF_MATCH_THRESHOLD` (0.40) is *
 with `.venv/bin/python server/calibrate.py <folder of per-person photos>`.
 
 **Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, identity
-checks at sign-up, a way to change passwords, and authentication on the web admin endpoints
-(`/api/enroll`, `/api/users`, `/api/users/{id}/samples` are open to anyone who can reach the server).
+checks at sign-up, a way to change passwords, and rate limits on the sign-in endpoints.
 
 ## Tests
     uv pip install -r requirements-dev.txt && .venv/bin/python -m pytest     # server
@@ -71,4 +82,5 @@ only** (upstream README, "License"). Do not ship this prototype commercially wit
 ## Layout
     server/engine.py   SCRFD + ArcFace + MiniFASNet wrappers (onnxruntime only)
     server/app.py      FastAPI + SQLite (users, embeddings, logs), in-memory gallery matrix
+    server/admin_api.py  web admin seed and sign-in
     client/index.html  single-page UI: Check in / Enroll / Data
