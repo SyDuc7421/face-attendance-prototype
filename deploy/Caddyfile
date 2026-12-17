@@ -1,0 +1,4 @@
+# HTTPS in front of admin-platform: Caddy gets and renews the certificate for DOMAIN
+{$DOMAIN} {
+	reverse_proxy admin-platform:80
+}

@@ -8,6 +8,7 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ORT_THREADS: ${ORT_THREADS:-1}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}     # check-in times are stored in this zone
     volumes:
       - data:/data
     restart: unless-stopped
@@ -18,15 +19,32 @@ services:
 
   admin-platform:
     image: nginx:1.27-alpine
-    ports:
-      - "${HTTP_PORT:-80}:80"
     volumes:
       - ./client:/usr/share/nginx/html:ro
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/proxy.inc:/etc/nginx/conf.d/proxy.inc:ro
     depends_on:
       face-detect-service:
         condition: service_healthy
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data     # certificates: keep, or Let's Encrypt rate-limits new ones
+      - caddy_config:/config
+    depends_on:
+      - admin-platform
+    restart: unless-stopped
+
 volumes:
   data:     # attendance.db: accounts, face embeddings, logs
+  caddy_data:
+  caddy_config:
