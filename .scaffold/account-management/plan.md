@@ -40,18 +40,18 @@
 - Produces: `auth.make_token(user_id: int, version: int, now: float) -> str`, `auth.make_admin_token(admin_id: int, version: int, now: float) -> str`.
 - Produces: `db.set_password(conn, table: str, account_id: int, password_hash: str, must_change: int | None = None) -> int` — stores the hash, sets `must_change_password` when not None (users only), increments `token_version`, returns the new version. Caller holds `db_lock` and commits.
 
-- [ ] **Step 1: Write the failing tests** in `server/tests/test_accounts.py`:
+- [x] **Step 1: Write the failing tests** in `server/tests/test_accounts.py`:
   - `test_old_two_part_token_is_401`: sign `"1.<future>"` with `auth._sign` → `GET /api/auth/me` and `GET /api/admin/me` (admin scope `"admin."`) both 401.
   - `test_bumped_version_ends_app_session`: create a user (helper from Task 2 does not exist yet: insert with `INSERT INTO users(code,name,created_at,password_hash)` via `app_module.db` and `auth.hash_password`), token `auth.make_token(id, 0, time.time())` → 200 on `/api/auth/me`; `db.set_password(app_module.db, "users", id, hash)` returns 1 → same token 401.
   - `test_bumped_version_ends_admin_session`: same with `/api/admin/me` and `table="admins"`.
 
-- [ ] **Step 2: Run** `.venv/bin/python -m pytest server/tests/test_accounts.py -v` — Expected: FAIL (`make_token()` takes 2 positional arguments).
+- [x] **Step 2: Run** `.venv/bin/python -m pytest server/tests/test_accounts.py -v` — Expected: FAIL (`make_token()` takes 2 positional arguments).
 
-- [ ] **Step 3: Implement**: versioned `make_token`/`make_admin_token`; `_signed_in` splits the payload into exactly three integers (anything else → 401 "Not signed in"), selects `token_version` from the table and refuses a mismatch with 401 "Your session has ended. Sign in again."; `db.set_password`. Update callers: `mobile_api.session()` and `admin_api.login` read the row's `token_version`.
+- [x] **Step 3: Implement**: versioned `make_token`/`make_admin_token`; `_signed_in` splits the payload into exactly three integers (anything else → 401 "Not signed in"), selects `token_version` from the table and refuses a mismatch with 401 "Your session has ended. Sign in again."; `db.set_password`. Update callers: `mobile_api.session()` and `admin_api.login` read the row's `token_version`.
 
-- [ ] **Step 4: Run** the whole suite `.venv/bin/python -m pytest` — Expected: all pass.
+- [x] **Step 4: Run** the whole suite `.venv/bin/python -m pytest` — Expected: all pass.
 
-- [ ] **Step 5: Commit** `feat(server): end sessions with a token version`
+- [x] **Step 5: Commit** `feat(server): end sessions with a token version`
 
 ---
 
@@ -68,7 +68,7 @@
 - Produces: `GET /api/users` rows gain `"has_face": bool` (any `arcface_r50` sample) and `"must_change_password": bool`. Session/`/api/auth/me` user gains `"must_change_password": bool`.
 - Produces (conftest): `app_user(client, code="ann", password="pw123456", name="An") -> dict` (session JSON of a ready account: created through `POST /api/users` with initial `"initial-pw"`, then changed through `POST /api/me/password` — Task 3; until Task 3 lands, the helper clears the flag with `UPDATE users SET must_change_password=0`, and Task 3 switches it to the API) and `activate(client, code, initial, new="pw123456") -> dict` (same for an account made by `web_enroll`).
 
-- [ ] **Step 1: Write the failing tests** in `test_accounts.py`:
+- [x] **Step 1: Write the failing tests** in `test_accounts.py`:
   - `test_signup_is_gone`: `POST /api/auth/signup` → 404.
   - `test_admin_creates_account_without_face`: `POST /api/users` → 200; `GET /api/users` row has `has_face is False`, `must_change_password is True`, `samples == 0`.
   - `test_create_needs_admin`: same call with `headers={"Authorization": ""}` → 401.
@@ -77,15 +77,15 @@
   - `test_web_enroll_new_account_must_change`: `web_enroll(client, "nv01", 1)` → login shows `must_change_password is True`.
   - `test_legacy_default_password_must_change`: like `test_preexisting_user_gets_default_password_at_startup` → login `old1`/`old1` shows the flag set.
 
-- [ ] **Step 2: Run** `.venv/bin/python -m pytest server/tests/test_accounts.py -v` — Expected: FAIL.
+- [x] **Step 2: Run** `.venv/bin/python -m pytest server/tests/test_accounts.py -v` — Expected: FAIL.
 
-- [ ] **Step 3: Implement**: remove the signup route; add `POST /api/users` (`dependencies=ADMIN`, same validation as `enroll_frames`' new-account path, `must_change_password=1`); set the flag in `enroll_frames` for a new account and in `set_default_passwords`; `current_user` / `signed_in_user`; `GET /api/users` fields; session field.
+- [x] **Step 3: Implement**: remove the signup route; add `POST /api/users` (`dependencies=ADMIN`, same validation as `enroll_frames`' new-account path, `must_change_password=1`); set the flag in `enroll_frames` for a new account and in `set_default_passwords`; `current_user` / `signed_in_user`; `GET /api/users` fields; session field.
 
-- [ ] **Step 4: Migrate existing tests**: add `app_user`/`activate` to `conftest.py`; replace every `signup(...)` helper with `app_user`; `headers` in `test_attendance_batch.py` calls `activate(client, "ann", "ann")` and uses the returned token; `test_username.py` checks username rules through `POST /api/users` instead of signup; drop `test_signup_existing_code_is_409_and_keeps_password` (covered by the 409 test above).
+- [x] **Step 4: Migrate existing tests**: add `app_user`/`activate` to `conftest.py`; replace every `signup(...)` helper with `app_user`; `headers` in `test_attendance_batch.py` calls `activate(client, "ann", "ann")` and uses the returned token; `test_username.py` checks username rules through `POST /api/users` instead of signup; drop `test_signup_existing_code_is_409_and_keeps_password` (covered by the 409 test above).
 
-- [ ] **Step 5: Run** `.venv/bin/python -m pytest` — Expected: all pass.
+- [x] **Step 5: Run** `.venv/bin/python -m pytest` — Expected: all pass.
 
-- [ ] **Step 6: Commit** `feat(server): only admins create accounts; force a first password change`
+- [x] **Step 6: Commit** `feat(server): only admins create accounts; force a first password change`
 
 ---
 
@@ -102,7 +102,7 @@
 - Produces: `POST /api/me/password` form `old_password`, `new_password` → session JSON (new token, flag cleared). `POST /api/admin/password` same fields → `{"token", "username"}`. `POST /api/users/{id}/reset-password` (admin) → `{"password": str}`; 404 for an unknown id.
 - Produces: `server/reset_admin.py` with `reset(conn, username: str, password: str) -> bool` (False for an unknown admin) and a `main()` that reads the password twice with `getpass`, refuses a mismatch or a length outside 8–72 bytes, and opens `DB_PATH` as `app.py` does.
 
-- [ ] **Step 1: Write the failing tests**:
+- [x] **Step 1: Write the failing tests**:
   - `test_change_password_clears_flag_and_ends_other_sessions`: account created by admin; log in twice (token A, B); `POST /api/me/password` with A → 200, returns token C and `must_change_password is False`; A and B → 401 on `/api/auth/me`; C → 200 on `/api/me/template` path (404 `no_template` is fine: not 403); log in with the new password works, old fails.
   - `test_change_password_wrong_old_is_400`: → 400, token still works.
   - `test_change_password_rules`: new `"short"` → 400; new equal to old → 400; new `"ệ" * 25` → 400.
@@ -112,13 +112,13 @@
   - `test_offline_batch_after_reset`: an activated user with a template; reset; old token on `/api/me/attendance/batch` → 401; new login → 403; after `/api/me/password` → batch accepted (reuse `item()`/`send()` shape from `test_attendance_batch.py`).
   - `test_reset_admin_script`: `reset_admin.reset(app_module.db, "admin", "new-admin-pass")` → True; old admin token 401; login with the new password 200; `reset(..., "nobody", ...)` → False.
 
-- [ ] **Step 2: Run** `.venv/bin/python -m pytest server/tests/test_accounts.py -v` — Expected: FAIL.
+- [x] **Step 2: Run** `.venv/bin/python -m pytest server/tests/test_accounts.py -v` — Expected: FAIL.
 
-- [ ] **Step 3: Implement** the three endpoints (`/api/me/password` depends on `signed_in_user`; verify the old password with `auth.check_password`, then `db.set_password`, then return `session(...)`), `require_new_password`, `generate_password`, `reset_admin.py`. Switch `conftest.app_user`/`activate` to the real `POST /api/me/password`.
+- [x] **Step 3: Implement** the three endpoints (`/api/me/password` depends on `signed_in_user`; verify the old password with `auth.check_password`, then `db.set_password`, then return `session(...)`), `require_new_password`, `generate_password`, `reset_admin.py`. Switch `conftest.app_user`/`activate` to the real `POST /api/me/password`.
 
-- [ ] **Step 4: Run** `.venv/bin/python -m pytest` — Expected: all pass.
+- [x] **Step 4: Run** `.venv/bin/python -m pytest` — Expected: all pass.
 
-- [ ] **Step 5: Commit** `feat(server): change and reset passwords`
+- [x] **Step 5: Commit** `feat(server): change and reset passwords`
 
 ---
 
@@ -130,10 +130,10 @@
 **Interfaces:**
 - Consumes: `POST /api/users`, `POST /api/users/{id}/reset-password`, `POST /api/admin/password`, `GET /api/users` fields `has_face`, `must_change_password`. All calls go through the existing `adminFetch`.
 
-- [ ] **Step 1: Data tab**: "New account" button in the people card header opening a form (Username, Full name, Initial password; submit, cancel; errors in a `.note.err`). Per row: "Reset password" button before "Update face" → `confirm()` → show the returned password once in a note with a "Copy" button (`navigator.clipboard.writeText`). Pills in the name cell: "No face yet" when `!has_face`, "Must change password" when `must_change_password`.
-- [ ] **Step 2: Header**: "Change password" button in `#adminBox` before "Sign out", opening a form (current, new, new again; mismatch caught in the browser). On success store the returned token in `admin` / `localStorage` and show "Password changed".
-- [ ] **Step 3: Verify in Chromium** with the scratch runner (FakeEngine + uvicorn, as used for the admin sign-in work): create account → row shows both pills; reset → password shown, matches the 10-character pattern; change admin password → still signed in, old password refused at the next sign-in; no `pageerror`.
-- [ ] **Step 4: Commit** `feat(web): create accounts, reset and change passwords`
+- [x] **Step 1: Data tab**: "New account" button in the people card header opening a form (Username, Full name, Initial password; submit, cancel; errors in a `.note.err`). Per row: "Reset password" button before "Update face" → `confirm()` → show the returned password once in a note with a "Copy" button (`navigator.clipboard.writeText`). Pills in the name cell: "No face yet" when `!has_face`, "Must change password" when `must_change_password`.
+- [x] **Step 2: Header**: "Change password" button in `#adminBox` before "Sign out", opening a form (current, new, new again; mismatch caught in the browser). On success store the returned token in `admin` / `localStorage` and show "Password changed".
+- [x] **Step 3: Verify in Chromium** with the scratch runner (FakeEngine + uvicorn, as used for the admin sign-in work): create account → row shows both pills; reset → password shown, matches the 10-character pattern; change admin password → still signed in, old password refused at the next sign-in; no `pageerror`.
+- [x] **Step 4: Commit** `feat(web): create accounts, reset and change passwords`
 
 ---
 
@@ -148,10 +148,10 @@
 - Produces: `APIError.passwordChangeRequired` (status 403 with detail `password_change_required`).
 - Produces: `APIClient.changePassword(old: String, new: String) async throws -> Session` (POST `api/me/password`, fields `old_password`, `new_password`; stores the returned token like `signIn`). `APIClient.signup` removed.
 
-- [ ] **Step 1: Tests**: `testPasswordChangeRequiredIs403` (stubbed 403 `{"detail":"password_change_required"}` on `template()` throws `.passwordChangeRequired`); `testChangePasswordStoresNewToken` (stub returns a session; the store's `token` equals the new one; request body has both fields); `testSyncKeepsQueueOn403` in `SyncTests` (batch answers 403 `password_change_required` → entries still pending, `needsLogin == false`).
-- [ ] **Step 2: Implement** the model field, the error case in `perform`, `changePassword`; delete `signup`.
-- [ ] **Step 3: Run on a Mac** `ios/test.sh` — Expected: all FaceCore tests pass.
-- [ ] **Step 4: Commit** `feat(ios): password change in FaceCore`
+- [x] **Step 1: Tests**: `testPasswordChangeRequiredIs403` (stubbed 403 `{"detail":"password_change_required"}` on `template()` throws `.passwordChangeRequired`); `testChangePasswordStoresNewToken` (stub returns a session; the store's `token` equals the new one; request body has both fields); `testSyncKeepsQueueOn403` in `SyncTests` (batch answers 403 `password_change_required` → entries still pending, `needsLogin == false`).
+- [x] **Step 2: Implement** the model field, the error case in `perform`, `changePassword`; delete `signup`.
+- [x] **Step 3: Run on a Mac** `ios/test.sh` — Expected: all FaceCore tests pass.
+- [x] **Step 4: Commit** `feat(ios): password change in FaceCore`
 
 ---
 
@@ -165,12 +165,12 @@
 - Consumes: Task 5.
 - Produces: `AppModel.signIn(code: String, password: String)` (no `name`); `AppModel.changePassword(old: String, new: String) async throws`; `AppModel.mustChangePassword: Bool` (user flag, or set when any call throws `.passwordChangeRequired`).
 
-- [ ] **Step 1: LoginView**: remove the `creating` state, name field and "Create a new account" button; title "Sign in" / "Sign in again".
-- [ ] **Step 2: ChangePasswordView**: current, new, new again (`SecureField`, `.newPassword` content type); local checks (match, 8–72 bytes); errors via `describe(_:)`. Used both forced (no cancel) and from the menu (cancel).
-- [ ] **Step 3: Routing** in `FaceApp`: login → if `mustChangePassword` then `ChangePasswordView` → enrol → tabs. `refreshTemplate`, `sync` and `checkIn` set `mustChangePassword` on `.passwordChangeRequired`; every `User(...)` construction passes `mustChangePassword`.
-- [ ] **Step 4: Menu**: replace the toolbar `SignOutButton` on the check-in and enrol screens with a `Menu` holding "Change password" (sheet) and the existing sign-out action.
-- [ ] **Step 5: Run on a Mac** `ios/typecheck.sh` — Expected: `typecheck ok`; then on a device: sign in with an admin-issued account → forced change → enrol → check in; menu change password; after an admin reset the app returns to sign-in.
-- [ ] **Step 6: Commit** `feat(ios): admin-issued accounts and password change`
+- [x] **Step 1: LoginView**: remove the `creating` state, name field and "Create a new account" button; title "Sign in" / "Sign in again".
+- [x] **Step 2: ChangePasswordView**: current, new, new again (`SecureField`, `.newPassword` content type); local checks (match, 8–72 bytes); errors via `describe(_:)`. Used both forced (no cancel) and from the menu (cancel).
+- [x] **Step 3: Routing** in `FaceApp`: login → if `mustChangePassword` then `ChangePasswordView` → enrol → tabs. `refreshTemplate`, `sync` and `checkIn` set `mustChangePassword` on `.passwordChangeRequired`; every `User(...)` construction passes `mustChangePassword`.
+- [x] **Step 4: Menu**: replace the toolbar `SignOutButton` on the check-in and enrol screens with a `Menu` holding "Change password" (sheet) and the existing sign-out action.
+- [ ] **Step 5: Run on a Mac** `ios/typecheck.sh` — Expected: `typecheck ok` (done); still open, on a device: sign in with an admin-issued account → forced change → enrol → check in; menu change password; after an admin reset the app returns to sign-in.
+- [x] **Step 6: Commit** `feat(ios): admin-issued accounts and password change`
 
 ---
 
@@ -179,5 +179,5 @@
 **Files:**
 - Modify: `README.md`
 
-- [ ] **Step 1**: API table (new endpoints, signup removed); "Accounts" section (admins issue accounts, forced change, reset, sessions end on change, `reset_admin.py` with its Docker command, one-time sign-out on upgrade); "Not done" list loses "a way to change passwords".
-- [ ] **Step 2: Commit** `docs: account management`
+- [x] **Step 1**: API table (new endpoints, signup removed); "Accounts" section (admins issue accounts, forced change, reset, sessions end on change, `reset_admin.py` with its Docker command, one-time sign-out on upgrade); "Not done" list loses "a way to change passwords".
+- [x] **Step 2: Commit** `docs: account management`
