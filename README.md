@@ -51,7 +51,8 @@ in the `data` volume.
 self-signed certificate for a local test. Keep the `caddy_data` volume: it holds the certificates.
 
 - `TZ` (default `Asia/Ho_Chi_Minh`): check-in times are stored in this zone. Containers run in UTC without it.
-- Rate limits, per client address: 10 sign-ins a minute (burst 5) on `/api/admin/login` and `/api/auth/login`;
+- Rate limits, per client address: 10 sign-ins or password changes a minute (burst 5) on `/api/admin/login`, `/api/auth/login`,
+  `/api/me/password` and `/api/admin/password`;
   3 check-ins a second (burst 10) on `/api/attendance` and `/api/me/attendance*`. Over the limit: 429. Kiosks
   behind one NAT address share the check-in limit; one kiosk sends at most about 2 frames a second.
 - `face-detect-service` takes about 430 MB of RAM once running. Keep it to one worker: each loads its own models.

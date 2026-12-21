@@ -187,3 +187,11 @@ def test_reset_admin_script(client):
     login_admin = client.post("/api/admin/login", data={"username": "admin", "password": "new-admin-pass"}, headers=NONE)
     assert login_admin.status_code == 200
     assert reset_admin.reset(app_module.db, "nobody", "new-admin-pass") is False
+
+
+def test_default_password_from_an_earlier_release_must_change(client):
+    # a database that already ran the previous release: password set to the username, no flag
+    app_module.db.execute("INSERT INTO users(code,name,created_at,password_hash) VALUES('nv07','Cu','x',?)",
+                          (auth.hash_password("nv07"),))
+    app_module.db.commit()
+    assert login(client, "nv07", "nv07").json()["user"]["must_change_password"] is True

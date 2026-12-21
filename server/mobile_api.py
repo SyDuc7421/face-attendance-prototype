@@ -62,6 +62,9 @@ def build_router(core) -> APIRouter:
             row = database.find_user(core.db, code.strip())
             if not row or not auth.check_password(password, row[2]):
                 raise HTTPException(401, "Wrong username or password")
+            if password == row[1]:      # the old default (password = username), also on databases set up earlier
+                core.db.execute("UPDATE users SET must_change_password=1 WHERE id=?", (row[0],))
+                core.db.commit()
             return session(row[0])
 
     @router.post("/api/me/password")
