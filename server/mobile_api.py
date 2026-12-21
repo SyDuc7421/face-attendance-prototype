@@ -60,24 +60,22 @@ def build_router(core) -> APIRouter:
         auth.secret()
         with core.db_lock:
             row = database.find_user(core.db, code.strip())
-            if not row or not auth.check_password(password, row[2]):
-                raise HTTPException(401, "Wrong username or password")
+        if not row or not auth.check_password(password, row[2]):    # slow: outside db_lock
+            raise HTTPException(401, "Wrong username or password")
+        with core.db_lock:
             if password == row[1]:      # the old default (password = username), also on databases set up earlier
                 core.db.execute("UPDATE users SET must_change_password=1 WHERE id=?", (row[0],))
                 core.db.commit()
+            if core.db.execute("SELECT 1 FROM users WHERE id=?", (row[0],)).fetchone() is None:
+                raise HTTPException(401, "Wrong username or password")
             return session(row[0])
 
     @router.post("/api/me/password")
     def change_password(old_password: str = Form(...), new_password: str = Form(...),
                         user_id: int = Depends(auth.signed_in_user)):
         """Ends every other session; answers with a fresh one for this device."""
-        auth.require_new_password(old_password, new_password)
+        auth.change_password(core.db, core.db_lock, "users", user_id, old_password, new_password, must_change=0)
         with core.db_lock:
-            stored = core.db.execute("SELECT password_hash FROM users WHERE id=?", (user_id,)).fetchone()[0]
-            if not auth.check_password(old_password, stored):
-                raise HTTPException(400, "The current password is wrong")   # 401 would read as signed out
-            database.set_password(core.db, "users", user_id, auth.hash_password(new_password), must_change=0)
-            core.db.commit()
             return session(user_id)
 
     @router.get("/api/auth/me")

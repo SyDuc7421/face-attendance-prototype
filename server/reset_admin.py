@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import getpass
 import os
+import sqlite3
 import sys
 
 import auth
 import db as database
 
+BUSY_TIMEOUT = 5   # seconds to wait for the running server to finish a write
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db"))
 
 
@@ -28,13 +30,21 @@ def reset(conn, username: str, password: str) -> bool:
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
+    username = sys.argv[1]
+    conn = database.connect(DB_PATH)
+    conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
+    if conn.execute("SELECT 1 FROM admins WHERE username=?", (username,)).fetchone() is None:
+        raise SystemExit(f"No admin named {username}. Nothing changed.")
     password = getpass.getpass("New password: ")
     if password != getpass.getpass("New password again: "):
         raise SystemExit("The passwords differ. Nothing changed.")
     if not auth.MIN_PASSWORD_BYTES <= len(password.encode()) <= auth.MAX_PASSWORD_BYTES:
         raise SystemExit(f"The password must be {auth.MIN_PASSWORD_BYTES}-{auth.MAX_PASSWORD_BYTES} bytes.")
-    if not reset(database.connect(DB_PATH), sys.argv[1], password):
-        raise SystemExit(f"No admin named {sys.argv[1]}. Nothing changed.")
+    try:
+        if not reset(conn, username, password):
+            raise SystemExit(f"No admin named {username}. Nothing changed.")
+    except sqlite3.OperationalError as error:
+        raise SystemExit(f"The database is busy ({error}). Try again. Nothing changed.")
     print("Password changed. The admin's open sessions have ended.")
 
 

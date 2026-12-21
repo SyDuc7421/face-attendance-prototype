@@ -195,3 +195,102 @@ def test_default_password_from_an_earlier_release_must_change(client):
                           (auth.hash_password("nv07"),))
     app_module.db.commit()
     assert login(client, "nv07", "nv07").json()["user"]["must_change_password"] is True
+
+
+def test_password_hashing_does_not_hold_the_database_lock(client, monkeypatch):
+    seen = []
+    real_hash, real_check = auth.hash_password, auth.check_password
+
+    def hash_password(password):
+        seen.append(app_module.db_lock.locked())
+        return real_hash(password)
+
+    def check_password(password, hashed):
+        seen.append(app_module.db_lock.locked())
+        return real_check(password, hashed)
+
+    monkeypatch.setattr(auth, "hash_password", hash_password)
+    monkeypatch.setattr(auth, "check_password", check_password)
+    user_id = create(client).json()["id"]
+    token = login(client).json()["token"]
+    assert change(client, token, "initial-pw", "new-pass-1").status_code == 200
+    assert reset(client, user_id).status_code == 200
+    assert client.post("/api/admin/password", data={"old_password": "admin-pass",
+                                                    "new_password": "admin-pass-2"}).status_code == 200
+    assert seen and not any(seen)
+
+
+def test_change_password_of_an_account_deleted_meanwhile_is_401(client, monkeypatch):
+    create(client)
+    token = login(client).json()["token"]
+    real_check = auth.check_password
+
+    def check_then_delete(password, hashed):
+        app_module.db.execute("DELETE FROM users")
+        app_module.db.commit()
+        return real_check(password, hashed)
+
+    monkeypatch.setattr(auth, "check_password", check_then_delete)
+    assert change(client, token, "initial-pw", "new-pass-1").status_code == 401
+
+
+def test_password_changed_meanwhile_is_409(client, monkeypatch):
+    create(client)
+    token = login(client).json()["token"]
+    real_check = auth.check_password
+
+    def check_then_reset(password, hashed):
+        app_module.db.execute("UPDATE users SET token_version=token_version+1")
+        app_module.db.commit()
+        return real_check(password, hashed)
+
+    monkeypatch.setattr(auth, "check_password", check_then_reset)
+    assert change(client, token, "initial-pw", "new-pass-1").status_code == 409
+    monkeypatch.setattr(auth, "check_password", real_check)
+    assert login(client).status_code == 200     # the password did not change
+
+
+def test_create_existing_username_keeps_the_name(client):
+    create(client)
+    create(client, code="ANN", name="Someone else", password="other-pass")
+    assert [u["name"] for u in client.get("/api/users").json()] == ["An"]
+
+
+def test_create_user_does_not_reload_the_gallery(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(app_module, "reload_gallery", lambda: calls.append(1))
+    assert create(client).status_code == 200
+    assert calls == []
+
+
+def test_reset_admin_from_a_second_connection(client, tmp_path):
+    import reset_admin
+    other = db_module.connect(app_module.DB_PATH)
+    assert reset_admin.reset(other, "admin", "new-admin-pass") is True
+    other.close()
+    assert client.get("/api/admin/me").status_code == 401
+    assert client.post("/api/admin/login", data={"username": "admin", "password": "new-admin-pass"},
+                       headers=NONE).status_code == 200
+
+
+def test_reset_admin_checks_the_username_before_asking(client, monkeypatch):
+    import reset_admin
+    monkeypatch.setattr(reset_admin, "DB_PATH", app_module.DB_PATH)
+    monkeypatch.setattr(reset_admin.sys, "argv", ["reset_admin.py", "nobody"])
+    monkeypatch.setattr(reset_admin.getpass, "getpass", lambda prompt: pytest.fail("asked for a password"))
+    with pytest.raises(SystemExit, match="No admin named nobody"):
+        reset_admin.main()
+
+
+def test_reset_admin_reports_a_busy_database(client, monkeypatch):
+    import reset_admin
+    monkeypatch.setattr(reset_admin, "DB_PATH", app_module.DB_PATH)
+    monkeypatch.setattr(reset_admin, "BUSY_TIMEOUT", 0.1, raising=False)
+    monkeypatch.setattr(reset_admin.sys, "argv", ["reset_admin.py", "admin"])
+    monkeypatch.setattr(reset_admin.getpass, "getpass", lambda prompt: "new-admin-pass")
+    app_module.db.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(SystemExit, match="busy"):
+            reset_admin.main()
+    finally:
+        app_module.db.rollback()

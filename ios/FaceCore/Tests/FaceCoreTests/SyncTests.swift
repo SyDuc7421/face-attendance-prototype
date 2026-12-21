@@ -51,6 +51,8 @@ final class SyncTests: XCTestCase {
         StubProtocol.handler = { _, _ in (403, Data(#"{"detail":"password_change_required"}"#.utf8)) }
         let report = await sync.syncNow()
         XCTAssertFalse(report.needsLogin)
+        XCTAssertTrue(report.passwordChangeRequired)
+        XCTAssertNil(report.error)
         XCTAssertEqual([report.sent, report.remaining], [0, 3])
         XCTAssertEqual(try remaining(), 3)
     }

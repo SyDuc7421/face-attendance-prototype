@@ -5,6 +5,7 @@ public struct SyncReport: Equatable {
     public var remaining = 0
     public var unreadable = 0       // frame cannot be decrypted on this device; kept, never sent
     public var needsLogin = false
+    public var passwordChangeRequired = false
     public var offline = false
     public var error: String?
 }
@@ -54,6 +55,8 @@ public actor SyncService {
             }
         } catch APIError.unauthorized {
             report.needsLogin = true
+        } catch APIError.passwordChangeRequired {
+            report.passwordChangeRequired = true
         } catch APIError.offline {
             report.offline = true
         } catch {

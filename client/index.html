@@ -507,13 +507,20 @@ function showAdmin() {   // Enroll and Data tabs exist only for a signed-in admi
   $("adminBox").hidden = $("t-enr").hidden = $("t-data").hidden = !admin;
   $("adminIn").hidden = !!admin; $("adminName").textContent = admin ? admin.username : "";
 }
+function storedAdmin() { return JSON.parse(localStorage.getItem("admin") || "null"); }
 function signOut(msg) {
-  admin = null; localStorage.removeItem("admin"); showAdmin();
+  // another tab may have stored a newer session (e.g. after a password change): leave that one alone
+  if (storedAdmin()?.token === admin?.token) localStorage.removeItem("admin");
+  admin = null; showAdmin();
+  $("usersMsg").hidden = true; $("usersMsg").innerHTML = "";   // e.g. a temporary password
+
   $("loginMsg").textContent = msg || "Enroll and Data are for admins only."; $("loginMsg").className = "note" + (msg ? " err" : "");
   const t = tabs.find(t => $("t-" + t).getAttribute("aria-selected") === "true");
   selectTab(msg ? t : "att");   // an ended session keeps the sign-in form on the tab it was on
 }
 async function adminFetch(path, opts = {}) {
+  const stored = storedAdmin();     // another tab may have signed in or changed the password
+  if (stored && stored.token !== admin?.token) { admin = stored; showAdmin(); }
   if (!admin) throw new Error("Not signed in");
   const r = await fetch(API + path, { ...opts, headers: { ...opts.headers, Authorization: "Bearer " + admin.token } });
   if (r.status === 401) { signOut("Your admin session ended. Sign in again."); throw new Error("Not signed in"); }
@@ -867,7 +874,11 @@ $("usersBody").onclick = async e => {
     try {
       const { password } = await adminPost(`/api/users/${target.id}/reset-password`);
       showUsersMsg(`Temporary password for ${esc(target.name)} (${esc(target.code)}): <span class="temp-pass" id="tempPass">${esc(password)}</span> <button class="btn sm" type="button" id="copyPass">Copy</button><br>It is shown only now.`, "ok");
-      $("copyPass").onclick = () => navigator.clipboard.writeText(password).then(() => $("copyPass").textContent = "Copied");
+      $("copyPass").onclick = () => {
+        if (navigator.clipboard) return navigator.clipboard.writeText(password).then(() => $("copyPass").textContent = "Copied");
+        getSelection().selectAllChildren($("tempPass"));     // plain HTTP has no clipboard API
+        $("copyPass").textContent = document.execCommand("copy") ? "Copied" : "Selected: press Ctrl+C";
+      };
       loadData();
     } catch (err) { if (admin) showUsersMsg("Could not reset it: " + esc(err.message), "err"); }
     return;

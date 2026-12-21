@@ -202,6 +202,7 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
     mean = np.mean(vecs, 0)
     mean /= np.linalg.norm(mean)
     uid, sim = match(mean)
+    password_hash = auth.hash_password(password) if password else None   # slow: outside db_lock
     with db_lock:
         existing = find_account()
         if existing:
@@ -216,8 +217,7 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
         else:
             cur = db.execute("""INSERT INTO users(code,name,created_at,password_hash,must_change_password)
                                 VALUES(?,?,?,?,1)""",
-                             (code, name, datetime.now().isoformat(timespec="seconds"),
-                              auth.hash_password(password)))
+                             (code, name, datetime.now().isoformat(timespec="seconds"), password_hash))
             user_id = cur.lastrowid
         if replace:
             db.execute("DELETE FROM embeddings WHERE user_id=?", (user_id,))
@@ -278,15 +278,14 @@ def create_user(code: str = Form(...), name: str = Form(...), password: str = Fo
         raise HTTPException(400, "Username and name are required")
     auth.require_valid_username(code)
     auth.require_valid_password(password)
+    password_hash = auth.hash_password(password)    # slow: outside db_lock
     with db_lock:
         if database.find_user(db, code):
             raise HTTPException(409, "That username is already taken")
         user_id = db.execute("""INSERT INTO users(code,name,created_at,password_hash,must_change_password)
                                 VALUES(?,?,?,?,1)""",
-                             (code, name, datetime.now().isoformat(timespec="seconds"),
-                              auth.hash_password(password))).lastrowid
+                             (code, name, datetime.now().isoformat(timespec="seconds"), password_hash)).lastrowid
         db.commit()
-        reload_gallery()
     return {"id": user_id, "code": code, "name": name}
 
 
@@ -294,10 +293,11 @@ def create_user(code: str = Form(...), name: str = Form(...), password: str = Fo
 def reset_password(user_id: int):
     """A temporary password, shown once; the employee must change it at the next sign-in."""
     password = auth.generate_password()
+    password_hash = auth.hash_password(password)    # slow: outside db_lock
     with db_lock:
         if db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
             raise HTTPException(404, "That person no longer exists")
-        database.set_password(db, "users", user_id, auth.hash_password(password), must_change=1)
+        database.set_password(db, "users", user_id, password_hash, must_change=1)
         db.commit()
     return {"password": password}
 

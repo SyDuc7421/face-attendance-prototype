@@ -12,6 +12,8 @@ import time
 import bcrypt
 from fastapi import Header, HTTPException, Request
 
+import db as database
+
 TOKEN_TTL = 30 * 86400          # long enough to stay signed in through an offline period
 ADMIN_TOKEN_TTL = 12 * 3600     # web admin: one working day
 MAX_PASSWORD_BYTES = 72         # bcrypt limit
@@ -114,3 +116,25 @@ def current_user(request: Request, authorization: str = Header("")) -> int:
 def current_admin(request: Request, authorization: str = Header("")) -> int:
     """FastAPI dependency: id of the signed-in, still existing web admin."""
     return _signed_in(request, authorization, "admin.", "admins")[0]
+
+
+def change_password(conn, lock, table: str, account_id: int, old: str, new: str, must_change: int | None = None) -> int:
+    """Check `old` and store `new`; returns the new token version. bcrypt runs outside `lock`, so the
+    account is read again before writing: gone is 401, changed meanwhile (another version) is 409."""
+    require_new_password(old, new)
+    with lock:
+        row = conn.execute(f"SELECT password_hash, token_version FROM {table} WHERE id=?", (account_id,)).fetchone()
+    if row is None:
+        raise HTTPException(401, "This account no longer exists")
+    if not check_password(old, row[0]):
+        raise HTTPException(400, "The current password is wrong")   # 401 would read as signed out
+    new_hash = hash_password(new)
+    with lock:
+        now = conn.execute(f"SELECT token_version FROM {table} WHERE id=?", (account_id,)).fetchone()
+        if now is None:
+            raise HTTPException(401, "This account no longer exists")
+        if now[0] != row[1]:
+            raise HTTPException(409, "The password was just changed somewhere else. Sign in again.")
+        version = database.set_password(conn, table, account_id, new_hash, must_change)
+        conn.commit()
+    return version
