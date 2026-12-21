@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import app as app_module
-from conftest import frame, person_vec, web_enroll
+from conftest import activate, app_user, frame, person_vec, web_enroll
 
 
 @pytest.fixture(autouse=True)
@@ -13,7 +13,7 @@ def secret(monkeypatch):
 
 
 def signup(client, code="ann"):
-    token = client.post("/api/auth/signup", data={"code": code, "name": "An", "password": "pw123456"}).json()["token"]
+    token = app_user(client, code)["token"]
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -102,7 +102,7 @@ def check_in(client, person):
 
 def test_admin_replaces_all_samples(client):
     web_enroll(client, "ann", 1)
-    token = client.post("/api/auth/login", data={"code": "ann", "password": "ann"}).json()["token"]
+    token = activate(client, "ann", "ann")["token"]
     headers = {"Authorization": f"Bearer {token}"}
     before = client.get("/api/me/template", headers=headers).json()["version"]
 
@@ -113,7 +113,7 @@ def test_admin_replaces_all_samples(client):
     assert (check_in(client, 1), check_in(client, 3)) == ("unknown", "ok")
     template = client.get("/api/me/template", headers=headers).json()
     assert template["version"] > before and len(template["vectors"]) == 4
-    assert client.post("/api/auth/login", data={"code": "ann", "password": "ann"}).status_code == 200
+    assert client.post("/api/auth/login", data={"code": "ann", "password": "pw123456"}).status_code == 200
 
 
 @pytest.mark.parametrize("person, count", [(3, 2), (2, 3)])     # too few photos; someone else's face

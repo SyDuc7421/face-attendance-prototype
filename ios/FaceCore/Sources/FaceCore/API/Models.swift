@@ -7,9 +7,12 @@ public struct User: Codable, Equatable {
     public let code: String
     public let name: String
     public let hasTemplate: Bool
+    /// The password was set by an admin (new account or reset): the server refuses /api/me/* until it is changed.
+    public let mustChangePassword: Bool
 
-    public init(id: Int, code: String, name: String, hasTemplate: Bool) {
-        (self.id, self.code, self.name, self.hasTemplate) = (id, code, name, hasTemplate)
+    public init(id: Int, code: String, name: String, hasTemplate: Bool, mustChangePassword: Bool) {
+        (self.id, self.code, self.name, self.hasTemplate, self.mustChangePassword) =
+            (id, code, name, hasTemplate, mustChangePassword)
     }
 }
 

@@ -1,4 +1,3 @@
-"""Web admin accounts: seeded from the environment, signed in at /api/admin/login."""
 from __future__ import annotations
 
 import os
@@ -11,7 +10,6 @@ import auth
 
 
 def seed_admin(conn) -> None:
-    """Create ADMIN_USERNAME with ADMIN_PASSWORD if no admin has that name. Never changes an existing password."""
     username = os.environ.get("ADMIN_USERNAME", "").strip()
     password = os.environ.get("ADMIN_PASSWORD", "")
     if not username and not password:
@@ -29,18 +27,26 @@ def seed_admin(conn) -> None:
 
 
 def build_router(core) -> APIRouter:
-    """`core` is the app module: it owns the database and its lock."""
     router = APIRouter()
 
     @router.post("/api/admin/login")
     def login(username: str = Form(...), password: str = Form(...)):
         auth.secret()
         with core.db_lock:
-            row = core.db.execute("SELECT id, username, password_hash FROM admins WHERE username=?",
+            row = core.db.execute("SELECT id, username, password_hash, token_version FROM admins WHERE username=?",
                                   (username.strip(),)).fetchone()
         if not row or not auth.check_password(password, row[2]):
             raise HTTPException(401, "Wrong username or password")
-        return {"token": auth.make_admin_token(row[0], time.time()), "username": row[1]}
+        return {"token": auth.make_admin_token(row[0], row[3], time.time()), "username": row[1]}
+
+    @router.post("/api/admin/password")
+    def change_password(old_password: str = Form(...), new_password: str = Form(...),
+                        admin_id: int = Depends(auth.current_admin)):
+        """Ends every other admin session; answers with a fresh token for this browser."""
+        version = auth.change_password(core.db, core.db_lock, "admins", admin_id, old_password, new_password)
+        with core.db_lock:
+            username = core.db.execute("SELECT username FROM admins WHERE id=?", (admin_id,)).fetchone()[0]
+        return {"token": auth.make_admin_token(admin_id, version, time.time()), "username": username}
 
     @router.get("/api/admin/me")
     def me(admin_id: int = Depends(auth.current_admin)):

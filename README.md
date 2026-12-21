@@ -16,13 +16,18 @@ use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HT
 | Method | Path | Purpose |
 |---|---|---|
 | POST | /api/admin/login | form: `username`, `password` → `token` (12 h) for the web admin |
+| POST | /api/admin/password | form: `old_password`, `new_password` → new admin `token`; other admin sessions end |
+| POST | /api/users | form: `code`, `name`, `password` → an account without a face; its owner must change the password |
+| POST | /api/users/{id}/reset-password | → `password`: temporary, shown once; ends the person's sessions |
 | POST | /api/enroll | form: `code`, `name`, `files[]` (>=3 valid frames). Quality + liveness gated, rejects duplicate faces |
 | POST | /api/attendance | form: `file` (one frame) → `status` = ok / already / unknown / spoof / no_face / too_small, plus bbox, name, similarity, liveness |
 | POST | /api/users/{id}/samples | form: `files[]` (>=3 valid frames). Replaces all of a person's samples; the old ones stay if the new photos are refused |
 | GET | /api/users, DELETE /api/users/{id} | list / remove people |
 | GET | /api/logs | attendance history |
 
-Everything except `/api/attendance`, `/api/health` and `/api/admin/login` needs `Authorization: Bearer <admin token>`.
+The paths above, except `/api/attendance`, `/api/health` and `/api/admin/login`, need `Authorization: Bearer <admin token>`.
+The app's own paths (`/api/auth/login`, `/api/auth/me`, `/api/me/*`, including `POST /api/me/password`) take the
+person's token instead.
 
 ## Web admin
 Set `TOKEN_SECRET`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` before starting the server. At startup the admin is
@@ -46,7 +51,8 @@ in the `data` volume.
 self-signed certificate for a local test. Keep the `caddy_data` volume: it holds the certificates.
 
 - `TZ` (default `Asia/Ho_Chi_Minh`): check-in times are stored in this zone. Containers run in UTC without it.
-- Rate limits, per client address: 10 sign-ins a minute (burst 5) on `/api/admin/login` and `/api/auth/login`;
+- Rate limits, per client address: 10 sign-ins or password changes a minute (burst 5) on `/api/admin/login`, `/api/auth/login`,
+  `/api/me/password` and `/api/admin/password`;
   3 check-ins a second (burst 10) on `/api/attendance` and `/api/me/attendance*`. Over the limit: 429. Kiosks
   behind one NAT address share the check-in limit; one kiosk sends at most about 2 frames a second.
 - `face-detect-service` takes about 430 MB of RAM once running. Keep it to one worker: each loads its own models.
@@ -55,9 +61,17 @@ self-signed certificate for a local test. Keep the `caddy_data` volume: it holds
 Set `TOKEN_SECRET` (any long random string) before starting the server, or `/api/auth/*` and `/api/me/*`
 return 503. Accounts are identified by a username (3-32 characters: letters, numbers, `.` `_` `-`; case is ignored),
 sent as the `code` field. People enrolled before this rule keep their old code as username.
-The web admin sets an initial password when enrolling a new person; enrolling an existing username again never
-changes it. Accounts created before passwords existed have a password equal to their username — **there is no
-way to change a password yet, so add one before any real use**.
+
+Only the web admin creates accounts (Data > New account, or Enroll for a new username), with an initial password.
+The person signs in to the app with it, must choose their own password first, then enrols their face in the app
+(once), or the admin does it on the web (Data > Update face). Until that change, `/api/me/*` answers
+403 `password_change_required`. The same holds after Data > Reset password, which shows a temporary password once.
+Accounts created before passwords existed have a password equal to their username and must change it too.
+
+Changing or resetting a password ends every other session of that account. Upgrading to this version signs
+everyone out once (the token format changed). An admin who forgot their password resets it on the server:
+
+    docker compose exec face-detect-service python reset_admin.py <username>     # or: cd server && python reset_admin.py <username>
 
 ## iOS app
 Needs a Mac with Xcode and `brew install xcodegen`.
@@ -78,8 +92,8 @@ Offline, the phone checks liveness and a 1:1 match against the user's own Mobile
 server re-checks every entry with ArcFace R50. `MBF_MATCH_THRESHOLD` (0.40) is **provisional**: measure it
 with `.venv/bin/python server/calibrate.py <folder of per-person photos>`.
 
-**Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, identity
-checks at sign-up, a way to change passwords, and rate limits when not run with Docker Compose.
+**Not done, required before real use:** App Attest, jailbreak detection, certificate pinning, and rate
+limits when not run with Docker Compose.
 
 ## Tests
     uv pip install -r requirements-dev.txt && .venv/bin/python -m pytest     # server

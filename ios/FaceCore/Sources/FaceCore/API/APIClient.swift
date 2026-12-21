@@ -4,6 +4,7 @@ public enum APIError: Error, Equatable {
     case unauthorized
     case offline
     case noTemplate
+    case passwordChangeRequired
     case server(Int, String)
 }
 
@@ -18,8 +19,9 @@ public actor APIClient {
         (self.baseURL, self.session, self.store) = (baseURL, session, store)
     }
 
-    public func signup(code: String, name: String, password: String) async throws -> Session {
-        try await signIn("api/auth/signup", ["code": code, "name": name, "password": password])
+    /// Ends the account's other sessions; the returned session replaces this device's token.
+    public func changePassword(old: String, new: String) async throws -> Session {
+        try await signIn("api/me/password", ["old_password": old, "new_password": new])
     }
 
     public func login(code: String, password: String) async throws -> Session {
@@ -78,8 +80,9 @@ public actor APIClient {
         request.httpMethod = method
         request.httpBody = body
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        if let token = store.get("token") {
-            request.setValue("Bearer \(String(decoding: token, as: UTF8.self))", forHTTPHeaderField: "Authorization")
+        let sentToken = store.get("token")
+        if let sentToken {
+            request.setValue("Bearer \(String(decoding: sentToken, as: UTF8.self))", forHTTPHeaderField: "Authorization")
         }
         let data: Data, response: URLResponse
         do {
@@ -92,8 +95,14 @@ public actor APIClient {
         guard status == 200 else {
             let detail = (try? JSONDecoder().decode(Failure.self, from: data))?.detail
                 ?? String(decoding: data, as: UTF8.self)
-            if status == 401 { throw APIError.unauthorized }
+            if status == 401 {
+                if sentToken != nil, store.get("token") != sentToken {
+                    return try await perform(path, method: method, body: body, contentType: contentType, timeout: timeout)
+                }
+                throw APIError.unauthorized
+            }
             if status == 404 && detail == "no_template" { throw APIError.noTemplate }
+            if status == 403 && detail == "password_change_required" { throw APIError.passwordChangeRequired }
             // a proxy without its backend is as good as no network, except while signing in
             if (502...504).contains(status) && !path.hasPrefix("api/auth/") { throw APIError.offline }
             throw APIError.server(status, detail)

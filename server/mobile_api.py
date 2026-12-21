@@ -47,42 +47,40 @@ def build_router(core) -> APIRouter:
     router = APIRouter()
 
     def session(user_id: int) -> dict:
-        code, name = core.db.execute("SELECT code, name FROM users WHERE id=?", (user_id,)).fetchone()
+        code, name, version, must_change = core.db.execute(
+            "SELECT code, name, token_version, must_change_password FROM users WHERE id=?", (user_id,)).fetchone()
         has_template = core.db.execute(
             "SELECT 1 FROM embeddings WHERE user_id=? AND model='mbf'", (user_id,)).fetchone() is not None
-        return {"token": auth.make_token(user_id, time.time()),
-                "user": {"id": user_id, "code": code, "name": name, "has_template": has_template}}
-
-    @router.post("/api/auth/signup")
-    def signup(code: str = Form(...), name: str = Form(...), password: str = Form(...)):
-        auth.secret()
-        code, name = code.strip(), name.strip()
-        if not code or not name or not password:
-            raise HTTPException(400, "Username, name and password are required")
-        auth.require_valid_username(code)
-        auth.require_valid_password(password)
-        with core.db_lock:
-            if database.find_user(core.db, code):
-                raise HTTPException(409, "That username is already taken")
-            user_id = core.db.execute(
-                "INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
-                (code, name, datetime.now().isoformat(timespec="seconds"),
-                 auth.hash_password(password))).lastrowid
-            core.db.commit()
-            core.reload_gallery()
-            return session(user_id)
+        return {"token": auth.make_token(user_id, version, time.time()),
+                "user": {"id": user_id, "code": code, "name": name, "has_template": has_template,
+                         "must_change_password": bool(must_change)}}
 
     @router.post("/api/auth/login")
     def login(code: str = Form(...), password: str = Form(...)):
         auth.secret()
         with core.db_lock:
             row = database.find_user(core.db, code.strip())
-            if not row or not auth.check_password(password, row[2]):
+        if not row or not auth.check_password(password, row[2]):
+            raise HTTPException(401, "Wrong username or password")
+        with core.db_lock:
+            current = core.db.execute("SELECT password_hash FROM users WHERE id=?", (row[0],)).fetchone()
+            if current is None or current[0] != row[2]:
                 raise HTTPException(401, "Wrong username or password")
+            if is_legacy_default_password(password, row[1]):
+                core.db.execute("UPDATE users SET must_change_password=1 WHERE id=?", (row[0],))
+                core.db.commit()
             return session(row[0])
 
+    @router.post("/api/me/password")
+    def change_password(old_password: str = Form(...), new_password: str = Form(...),
+                        user_id: int = Depends(auth.user_even_if_password_change_required)):
+        """Ends every other session; answers with a fresh one for this device."""
+        auth.change_password(core.db, core.db_lock, "users", user_id, old_password, new_password, must_change=0)
+        with core.db_lock:
+            return session(user_id)
+
     @router.get("/api/auth/me")
-    def me(user_id: int = Depends(auth.current_user)):
+    def me(user_id: int = Depends(auth.user_even_if_password_change_required)):
         with core.db_lock:
             return session(user_id)["user"]
 
@@ -216,8 +214,12 @@ def build_router(core) -> APIRouter:
     return router
 
 
-def set_default_passwords(conn) -> None:
-    """Accounts from before passwords existed start with password == code (change before real use)."""
+def is_legacy_default_password(password: str, code: str) -> bool:
+    return password == code
+
+
+def migrate_passwordless_accounts(conn) -> None:
     for user_id, code in conn.execute("SELECT id, code FROM users WHERE password_hash IS NULL").fetchall():
-        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(code), user_id))
+        conn.execute("UPDATE users SET password_hash=?, must_change_password=1 WHERE id=?",
+                     (auth.hash_password(code), user_id))
     conn.commit()

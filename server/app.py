@@ -66,7 +66,7 @@ def match(vec: np.ndarray) -> tuple[int | None, float]:
 async def lifespan(app: FastAPI):
     global engine, db
     db = database.connect(DB_PATH)
-    mobile_api.set_default_passwords(db)
+    mobile_api.migrate_passwordless_accounts(db)
     admin_api.seed_admin(db)
     app.state.db, app.state.db_lock = db, db_lock
     reload_gallery()
@@ -78,7 +78,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Face Attendance Prototype", lifespan=lifespan)
 app.include_router(mobile_api.build_router(sys.modules[__name__]))
 app.include_router(admin_api.build_router(sys.modules[__name__]))
-ADMIN = [Depends(auth.current_admin)]     # web admin pages: Enroll and Data
+ADMIN = [Depends(auth.current_admin)]
 
 
 def decode(upload_bytes: bytes) -> np.ndarray:
@@ -202,6 +202,7 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
     mean = np.mean(vecs, 0)
     mean /= np.linalg.norm(mean)
     uid, sim = match(mean)
+    password_hash = auth.hash_password(password) if password else None
     with db_lock:
         existing = find_account()
         if existing:
@@ -214,9 +215,9 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
             user_id = existing[0]
             db.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
         else:
-            cur = db.execute("INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
-                             (code, name, datetime.now().isoformat(timespec="seconds"),
-                              auth.hash_password(password)))
+            cur = db.execute("""INSERT INTO users(code,name,created_at,password_hash,must_change_password)
+                                VALUES(?,?,?,?,1)""",
+                             (code, name, datetime.now().isoformat(timespec="seconds"), password_hash))
             user_id = cur.lastrowid
         if replace:
             db.execute("DELETE FROM embeddings WHERE user_id=?", (user_id,))
@@ -269,13 +270,46 @@ def attendance(file: UploadFile = File(...)):
     return out
 
 
+@app.post("/api/users", dependencies=ADMIN)
+def create_user(code: str = Form(...), name: str = Form(...), password: str = Form(...)):
+    """An account without a face: the employee enrols it in the app, or an admin does on the web."""
+    code, name = code.strip(), name.strip()
+    if not code or not name:
+        raise HTTPException(400, "Username and name are required")
+    auth.require_valid_username(code)
+    auth.require_valid_password(password)
+    password_hash = auth.hash_password(password)
+    with db_lock:
+        if database.find_user(db, code):
+            raise HTTPException(409, "That username is already taken")
+        user_id = db.execute("""INSERT INTO users(code,name,created_at,password_hash,must_change_password)
+                                VALUES(?,?,?,?,1)""",
+                             (code, name, datetime.now().isoformat(timespec="seconds"), password_hash)).lastrowid
+        db.commit()
+    return {"id": user_id, "code": code, "name": name}
+
+
+@app.post("/api/users/{user_id}/reset-password", dependencies=ADMIN)
+def reset_password(user_id: int):
+    """A temporary password, shown once; the employee must change it at the next sign-in."""
+    password = auth.generate_temporary_password()
+    password_hash = auth.hash_password(password)
+    with db_lock:
+        if db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
+            raise HTTPException(404, "That person no longer exists")
+        database.set_password(db, "users", user_id, password_hash, must_change=1)
+        db.commit()
+    return {"password": password}
+
+
 @app.get("/api/users", dependencies=ADMIN)
 def users():
     with db_lock:
-        rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id)
+        rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id),u.must_change_password
                              FROM users u LEFT JOIN embeddings e ON e.user_id=u.id AND e.model='arcface_r50'
                              GROUP BY u.id ORDER BY u.id""").fetchall()
-    return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4]} for r in rows]
+    return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4],
+             "has_face": r[4] > 0, "must_change_password": bool(r[5])} for r in rows]
 
 
 @app.delete("/api/users/{user_id}", dependencies=ADMIN)

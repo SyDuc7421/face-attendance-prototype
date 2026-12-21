@@ -21,13 +21,13 @@ final class APIClientTests: XCTestCase {
         StubProtocol.handler = { request, body in
             if request.url!.path == "/api/auth/login" {
                 XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("p%26w"))
-                return (200, self.json(#"{"token":"T","user":{"id":1,"code":"a","name":"An","has_template":true}}"#))
+                return (200, self.json(#"{"token":"T","user":{"id":1,"code":"a","name":"An","has_template":true,"must_change_password":false}}"#))
             }
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer T")
             return (200, self.json(#"{"status":"ok","liveness":0.9,"similarity":0.8,"name":"An"}"#))
         }
         let session = try await api.login(code: "a", password: "p&w")
-        XCTAssertEqual(session.user, User(id: 1, code: "a", name: "An", hasTemplate: true))
+        XCTAssertEqual(session.user, User(id: 1, code: "a", name: "An", hasTemplate: true, mustChangePassword: false))
         let result = try await api.attendance(frame: Data([1]))
         XCTAssertEqual(result.status, "ok")
     }
@@ -41,6 +41,47 @@ final class APIClientTests: XCTestCase {
         await assertThrows(.noTemplate) { _ = try await self.api.template() }
         StubProtocol.handler = { _, _ in (500, self.json("boom")) }
         await assertThrows(.server(500, "boom")) { _ = try await self.api.template() }
+    }
+
+    func testPasswordChangeRequiredIs403() async {
+        StubProtocol.handler = { _, _ in (403, self.json(#"{"detail":"password_change_required"}"#)) }
+        await assertThrows(.passwordChangeRequired) { _ = try await self.api.template() }
+        StubProtocol.handler = { _, _ in (403, self.json(#"{"detail":"other"}"#)) }
+        await assertThrows(.server(403, "other")) { _ = try await self.api.template() }
+    }
+
+    func testChangePasswordStoresNewToken() async throws {
+        secrets.set(Data("OLD".utf8), "token")
+        StubProtocol.handler = { request, body in
+            XCTAssertEqual(request.url!.path, "/api/me/password")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer OLD")
+            let text = String(decoding: body, as: UTF8.self)
+            XCTAssertTrue(text.contains("old_password=a%26b") && text.contains("new_password=new-pass-1"))
+            return (200, self.json(#"{"token":"NEW","user":{"id":1,"code":"a","name":"An","has_template":false,"must_change_password":false}}"#))
+        }
+        let session = try await api.changePassword(old: "a&b", new: "new-pass-1")
+        XCTAssertFalse(session.user.mustChangePassword)
+        XCTAssertEqual(secrets.get("token"), Data("NEW".utf8))
+    }
+
+    func testUnauthorizedWithReplacedTokenRetriesWithNewOne() async throws {
+        secrets.set(Data("OLD".utf8), "token")
+        StubProtocol.handler = { request, _ in
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer OLD" {
+                self.secrets.set(Data("NEW".utf8), "token")
+                return (401, self.json(#"{"detail":"Your session has ended. Sign in again."}"#))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer NEW")
+            return (200, self.json(#"{"status":"ok","liveness":0.9,"similarity":0.8,"name":"An"}"#))
+        }
+        let result = try await api.attendance(frame: Data([1]))
+        XCTAssertEqual(result.status, "ok")
+    }
+
+    func testUnauthorizedWithUnchangedTokenStillThrows() async {
+        secrets.set(Data("OLD".utf8), "token")
+        StubProtocol.handler = { _, _ in (401, self.json(#"{"detail":"x"}"#)) }
+        await assertThrows(.unauthorized) { _ = try await self.api.template() }
     }
 
     func testBrokenGatewayOrCaptivePortalCountsAsOffline() async {
