@@ -47,31 +47,13 @@ def build_router(core) -> APIRouter:
     router = APIRouter()
 
     def session(user_id: int) -> dict:
-        code, name, version = core.db.execute("SELECT code, name, token_version FROM users WHERE id=?",
-                                              (user_id,)).fetchone()
+        code, name, version, must_change = core.db.execute(
+            "SELECT code, name, token_version, must_change_password FROM users WHERE id=?", (user_id,)).fetchone()
         has_template = core.db.execute(
             "SELECT 1 FROM embeddings WHERE user_id=? AND model='mbf'", (user_id,)).fetchone() is not None
         return {"token": auth.make_token(user_id, version, time.time()),
-                "user": {"id": user_id, "code": code, "name": name, "has_template": has_template}}
-
-    @router.post("/api/auth/signup")
-    def signup(code: str = Form(...), name: str = Form(...), password: str = Form(...)):
-        auth.secret()
-        code, name = code.strip(), name.strip()
-        if not code or not name or not password:
-            raise HTTPException(400, "Username, name and password are required")
-        auth.require_valid_username(code)
-        auth.require_valid_password(password)
-        with core.db_lock:
-            if database.find_user(core.db, code):
-                raise HTTPException(409, "That username is already taken")
-            user_id = core.db.execute(
-                "INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
-                (code, name, datetime.now().isoformat(timespec="seconds"),
-                 auth.hash_password(password))).lastrowid
-            core.db.commit()
-            core.reload_gallery()
-            return session(user_id)
+                "user": {"id": user_id, "code": code, "name": name, "has_template": has_template,
+                         "must_change_password": bool(must_change)}}
 
     @router.post("/api/auth/login")
     def login(code: str = Form(...), password: str = Form(...)):
@@ -83,7 +65,7 @@ def build_router(core) -> APIRouter:
             return session(row[0])
 
     @router.get("/api/auth/me")
-    def me(user_id: int = Depends(auth.current_user)):
+    def me(user_id: int = Depends(auth.signed_in_user)):
         with core.db_lock:
             return session(user_id)["user"]
 
@@ -218,7 +200,8 @@ def build_router(core) -> APIRouter:
 
 
 def set_default_passwords(conn) -> None:
-    """Accounts from before passwords existed start with password == code (change before real use)."""
+    """Accounts from before passwords existed start with password == code, to be changed at the first sign-in."""
     for user_id, code in conn.execute("SELECT id, code FROM users WHERE password_hash IS NULL").fetchall():
-        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(code), user_id))
+        conn.execute("UPDATE users SET password_hash=?, must_change_password=1 WHERE id=?",
+                     (auth.hash_password(code), user_id))
     conn.commit()

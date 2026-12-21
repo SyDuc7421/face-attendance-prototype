@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 
 import app as app_module
-from conftest import frame, web_enroll
+from conftest import activate, frame, web_enroll
 
 
 @pytest.fixture(autouse=True)
@@ -19,7 +19,7 @@ def headers(client):
     """User 'a' (person 1) enrolled, plus user 'b' (person 2)."""
     web_enroll(client, "ann", 1)
     web_enroll(client, "bob", 2)
-    token = client.post("/api/auth/login", data={"code": "ann", "password": "ann"}).json()["token"]
+    token = activate(client, "ann", "ann")["token"]
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -140,7 +140,7 @@ def test_more_than_20_items_is_413(client, headers):
 def test_client_id_of_another_user_is_rejected(client, headers):
     it = item()
     send(client, headers, [it])
-    token = client.post("/api/auth/login", data={"code": "bob", "password": "bob"}).json()["token"]
+    token = activate(client, "bob", "bob")["token"]
     r = send(client, {"Authorization": f"Bearer {token}"}, [it], [frame(2)])
     assert [s for s, _ in statuses(r)] == ["rejected"]
     assert count_logs() == 1

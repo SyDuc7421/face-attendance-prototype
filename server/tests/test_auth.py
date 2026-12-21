@@ -6,7 +6,7 @@ import pytest
 import app as app_module
 import auth
 import db as db_module
-from conftest import FakeEngine, frame, web_enroll
+from conftest import FakeEngine, activate, app_user, frame, web_enroll
 from fastapi.testclient import TestClient
 
 
@@ -16,7 +16,8 @@ def secret(monkeypatch):
 
 
 def signup(client, code="ann", password="pw123456"):
-    return client.post("/api/auth/signup", data={"code": code, "name": "An", "password": password})
+    """A ready app account (signup itself is gone: the admin creates accounts)."""
+    return app_user(client, code, password)
 
 
 def login(client, code="ann", password="pw123456"):
@@ -32,16 +33,11 @@ def whoami(client, token):
 
 
 def test_signup_then_login(client):
-    assert signup(client).status_code == 200
-    body = login(client).json()
-    assert body["user"] == {"id": 1, "code": "ann", "name": "An", "has_template": False}
-    assert whoami(client, body["token"]).status_code == 200
-
-
-def test_signup_existing_code_is_409_and_keeps_password(client):
     signup(client)
-    assert signup(client, password="other-pass").status_code == 409
-    assert login(client).status_code == 200
+    body = login(client).json()
+    assert body["user"] == {"id": 1, "code": "ann", "name": "An", "has_template": False,
+                            "must_change_password": False}
+    assert whoami(client, body["token"]).status_code == 200
 
 
 def test_wrong_password_and_unknown_code_are_401(client):
@@ -59,7 +55,7 @@ def test_expired_token_is_401(client):
 
 
 def test_deleted_user_token_is_401(client):
-    token = signup(client).json()["token"]
+    token = signup(client)["token"]
     client.delete("/api/users/1")
     assert whoami(client, token).status_code == 401
 
@@ -112,12 +108,13 @@ def test_preexisting_user_gets_default_password_at_startup(tmp_path, monkeypatch
 
 
 def test_password_over_bcrypt_limit_is_400_not_500(client):
-    assert signup(client, password="x" * 73).status_code == 400
+    created = client.post("/api/users", data={"code": "ann", "name": "An", "password": "x" * 73})
+    assert created.status_code == 400
     assert login(client, password="x" * 73).status_code == 401
 
 
 def test_concurrent_requests_stay_signed_in(client):
-    token = signup(client).json()["token"]
+    token = signup(client)["token"]
     with ThreadPoolExecutor(12) as pool:
         codes = set(pool.map(lambda _: whoami(client, token).status_code, range(1800)))
     assert codes == {200}

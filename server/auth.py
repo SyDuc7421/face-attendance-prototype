@@ -61,7 +61,8 @@ def make_admin_token(admin_id: int, version: int, now: float) -> str:
     return f"{payload}.{_sign(payload, 'admin.')}"
 
 
-def _signed_in(request: Request, authorization: str, scope: str, table: str) -> int:
+def _signed_in(request: Request, authorization: str, scope: str, table: str, extra: str = "0") -> tuple[int, int]:
+    """(account id, value of the `extra` column) of a valid, current token."""
     scheme, _, token = authorization.partition(" ")
     payload, _, signature = token.rpartition(".")
     if scheme != "Bearer" or not hmac.compare_digest(signature.encode(), _sign(payload, scope).encode()):
@@ -73,19 +74,28 @@ def _signed_in(request: Request, authorization: str, scope: str, table: str) -> 
     if time.time() >= expires:
         raise HTTPException(401, "Your session has expired")
     with request.app.state.db_lock:     # one shared SQLite connection for every worker thread
-        row = request.app.state.db.execute(f"SELECT token_version FROM {table} WHERE id=?", (account_id,)).fetchone()
+        row = request.app.state.db.execute(f"SELECT token_version, {extra} FROM {table} WHERE id=?",
+                                           (account_id,)).fetchone()
     if not row:
         raise HTTPException(401, "This account no longer exists")
     if row[0] != version:
         raise HTTPException(401, "Your session has ended. Sign in again.")
-    return account_id
+    return account_id, row[1]
+
+
+def signed_in_user(request: Request, authorization: str = Header("")) -> int:
+    """FastAPI dependency: id of the signed-in, still existing user, even one who must change their password."""
+    return _signed_in(request, authorization, "", "users")[0]
 
 
 def current_user(request: Request, authorization: str = Header("")) -> int:
-    """FastAPI dependency: id of the signed-in, still existing user."""
-    return _signed_in(request, authorization, "", "users")
+    """FastAPI dependency: id of the signed-in user, refused until a password set by someone else is changed."""
+    user_id, must_change = _signed_in(request, authorization, "", "users", "must_change_password")
+    if must_change:
+        raise HTTPException(403, "password_change_required")
+    return user_id
 
 
 def current_admin(request: Request, authorization: str = Header("")) -> int:
     """FastAPI dependency: id of the signed-in, still existing web admin."""
-    return _signed_in(request, authorization, "admin.", "admins")
+    return _signed_in(request, authorization, "admin.", "admins")[0]

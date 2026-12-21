@@ -74,3 +74,19 @@ def web_enroll(client, code: str, person: int, name: str = "An", password: str |
     files = [("files", (f"{i}.png", frame(person), "image/png")) for i in range(3)]
     return client.post("/api/enroll", data={"code": code, "name": name, "password": password or code},
                        files=files).json()
+
+
+def activate(client, code: str, initial: str, new: str = "pw123456") -> dict:
+    """Session of an account an admin made, after its owner chose a password."""
+    # until POST /api/me/password exists: set the password directly
+    import auth
+    app_module.db.execute("UPDATE users SET must_change_password=0, password_hash=? WHERE code=?",
+                          (auth.hash_password(new), code))
+    app_module.db.commit()
+    return client.post("/api/auth/login", data={"code": code, "password": new}).json()
+
+
+def app_user(client, code: str = "ann", password: str = "pw123456", name: str = "An") -> dict:
+    """Session of a ready app account: created by the admin, password chosen by its owner."""
+    client.post("/api/users", data={"code": code, "name": name, "password": "initial-pw"})
+    return activate(client, code, "initial-pw", password)

@@ -214,7 +214,8 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
             user_id = existing[0]
             db.execute("UPDATE users SET name=? WHERE id=?", (name, user_id))
         else:
-            cur = db.execute("INSERT INTO users(code,name,created_at,password_hash) VALUES(?,?,?,?)",
+            cur = db.execute("""INSERT INTO users(code,name,created_at,password_hash,must_change_password)
+                                VALUES(?,?,?,?,1)""",
                              (code, name, datetime.now().isoformat(timespec="seconds"),
                               auth.hash_password(password)))
             user_id = cur.lastrowid
@@ -269,13 +270,34 @@ def attendance(file: UploadFile = File(...)):
     return out
 
 
+@app.post("/api/users", dependencies=ADMIN)
+def create_user(code: str = Form(...), name: str = Form(...), password: str = Form(...)):
+    """An account without a face: the employee enrols it in the app, or an admin does on the web."""
+    code, name = code.strip(), name.strip()
+    if not code or not name:
+        raise HTTPException(400, "Username and name are required")
+    auth.require_valid_username(code)
+    auth.require_valid_password(password)
+    with db_lock:
+        if database.find_user(db, code):
+            raise HTTPException(409, "That username is already taken")
+        user_id = db.execute("""INSERT INTO users(code,name,created_at,password_hash,must_change_password)
+                                VALUES(?,?,?,?,1)""",
+                             (code, name, datetime.now().isoformat(timespec="seconds"),
+                              auth.hash_password(password))).lastrowid
+        db.commit()
+        reload_gallery()
+    return {"id": user_id, "code": code, "name": name}
+
+
 @app.get("/api/users", dependencies=ADMIN)
 def users():
     with db_lock:
-        rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id)
+        rows = db.execute("""SELECT u.id,u.code,u.name,u.created_at,COUNT(e.id),u.must_change_password
                              FROM users u LEFT JOIN embeddings e ON e.user_id=u.id AND e.model='arcface_r50'
                              GROUP BY u.id ORDER BY u.id""").fetchall()
-    return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4]} for r in rows]
+    return [{"id": r[0], "code": r[1], "name": r[2], "created_at": r[3], "samples": r[4],
+             "has_face": r[4] > 0, "must_change_password": bool(r[5])} for r in rows]
 
 
 @app.delete("/api/users/{user_id}", dependencies=ADMIN)

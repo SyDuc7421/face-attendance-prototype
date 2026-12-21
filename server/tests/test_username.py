@@ -10,7 +10,8 @@ def secret(monkeypatch):
 
 
 def signup(client, username, password="pw123456"):
-    return client.post("/api/auth/signup", data={"code": username, "name": "An", "password": password})
+    """Account creation by the admin (app signup is gone); the username rules are the same."""
+    return client.post("/api/users", data={"code": username, "name": "An", "password": password})
 
 
 def login(client, username, password="pw123456"):

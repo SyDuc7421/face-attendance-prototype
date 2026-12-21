@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 import app as app_module
 import auth
-from conftest import ADMIN, FakeEngine, frame, web_enroll
+from conftest import ADMIN, FakeEngine, app_user, frame, web_enroll
 
 NONE = {"Authorization": ""}
 
@@ -50,7 +50,7 @@ def test_admin_is_not_a_person(client):
 
 
 def test_app_token_is_not_an_admin_token_and_back(client):
-    user = client.post("/api/auth/signup", data={"code": "ann", "name": "An", "password": "pw123456"}).json()
+    user = app_user(client)
     as_user = {"Authorization": f"Bearer {user['token']}"}
     assert all(r.status_code == 401 for r in admin_calls(client, as_user))
     admin = {"Authorization": f"Bearer {admin_login(client).json()['token']}"}
