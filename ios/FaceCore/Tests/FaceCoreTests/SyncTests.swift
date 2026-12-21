@@ -46,6 +46,15 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try remaining(), 0)
     }
 
+    func testKeepsQueueWhenPasswordChangeIsRequired() async throws {
+        try fill(3)
+        StubProtocol.handler = { _, _ in (403, Data(#"{"detail":"password_change_required"}"#.utf8)) }
+        let report = await sync.syncNow()
+        XCTAssertFalse(report.needsLogin)
+        XCTAssertEqual([report.sent, report.remaining], [0, 3])
+        XCTAssertEqual(try remaining(), 3)
+    }
+
     func testUnreadableEntriesAreReportedAndKept() async throws {
         try fill(2)
         try secrets.set(Data(repeating: 1, count: 32), "queue-key")     // e.g. restored onto a new phone
