@@ -78,12 +78,9 @@ def web_enroll(client, code: str, person: int, name: str = "An", password: str |
 
 def activate(client, code: str, initial: str, new: str = "pw123456") -> dict:
     """Session of an account an admin made, after its owner chose a password."""
-    # until POST /api/me/password exists: set the password directly
-    import auth
-    app_module.db.execute("UPDATE users SET must_change_password=0, password_hash=? WHERE code=?",
-                          (auth.hash_password(new), code))
-    app_module.db.commit()
-    return client.post("/api/auth/login", data={"code": code, "password": new}).json()
+    token = client.post("/api/auth/login", data={"code": code, "password": initial}).json()["token"]
+    return client.post("/api/me/password", data={"old_password": initial, "new_password": new},
+                       headers={"Authorization": f"Bearer {token}"}).json()
 
 
 def app_user(client, code: str = "ann", password: str = "pw123456", name: str = "An") -> dict:

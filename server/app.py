@@ -290,6 +290,18 @@ def create_user(code: str = Form(...), name: str = Form(...), password: str = Fo
     return {"id": user_id, "code": code, "name": name}
 
 
+@app.post("/api/users/{user_id}/reset-password", dependencies=ADMIN)
+def reset_password(user_id: int):
+    """A temporary password, shown once; the employee must change it at the next sign-in."""
+    password = auth.generate_password()
+    with db_lock:
+        if db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
+            raise HTTPException(404, "That person no longer exists")
+        database.set_password(db, "users", user_id, auth.hash_password(password), must_change=1)
+        db.commit()
+    return {"password": password}
+
+
 @app.get("/api/users", dependencies=ADMIN)
 def users():
     with db_lock:

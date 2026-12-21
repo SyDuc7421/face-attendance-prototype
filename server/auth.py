@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import re
+import secrets
 import time
 
 import bcrypt
@@ -14,6 +15,8 @@ from fastapi import Header, HTTPException, Request
 TOKEN_TTL = 30 * 86400          # long enough to stay signed in through an offline period
 ADMIN_TOKEN_TTL = 12 * 3600     # web admin: one working day
 MAX_PASSWORD_BYTES = 72         # bcrypt limit
+MIN_PASSWORD_BYTES = 8          # for a password its owner chooses
+TEMP_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"   # no 0 O 1 l I
 USERNAME = re.compile(r"[A-Za-z0-9._-]{3,32}")   # for new accounts; older codes stay as they are
 
 
@@ -27,6 +30,18 @@ def require_valid_password(password: str) -> None:
         raise HTTPException(400, "A password is required for a new account")
     if len(password.encode()) > MAX_PASSWORD_BYTES:
         raise HTTPException(400, "Password is too long")
+
+
+def require_new_password(old: str, new: str) -> None:
+    if not MIN_PASSWORD_BYTES <= len(new.encode()) <= MAX_PASSWORD_BYTES:
+        raise HTTPException(400, f"Password must be {MIN_PASSWORD_BYTES}-{MAX_PASSWORD_BYTES} bytes")
+    if new == old:
+        raise HTTPException(400, "Choose a password different from the current one")
+
+
+def generate_password() -> str:
+    """Temporary password an admin hands over; its owner must change it."""
+    return "".join(secrets.choice(TEMP_ALPHABET) for _ in range(10))
 
 
 def hash_password(password: str) -> str:

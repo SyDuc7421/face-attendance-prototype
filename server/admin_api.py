@@ -8,6 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Form, HTTPException
 
 import auth
+import db as database
 
 
 def seed_admin(conn) -> None:
@@ -41,6 +42,20 @@ def build_router(core) -> APIRouter:
         if not row or not auth.check_password(password, row[2]):
             raise HTTPException(401, "Wrong username or password")
         return {"token": auth.make_admin_token(row[0], row[3], time.time()), "username": row[1]}
+
+    @router.post("/api/admin/password")
+    def change_password(old_password: str = Form(...), new_password: str = Form(...),
+                        admin_id: int = Depends(auth.current_admin)):
+        """Ends every other admin session; answers with a fresh token for this browser."""
+        auth.require_new_password(old_password, new_password)
+        with core.db_lock:
+            username, stored = core.db.execute("SELECT username, password_hash FROM admins WHERE id=?",
+                                               (admin_id,)).fetchone()
+            if not auth.check_password(old_password, stored):
+                raise HTTPException(401, "The current password is wrong")
+            version = database.set_password(core.db, "admins", admin_id, auth.hash_password(new_password))
+            core.db.commit()
+        return {"token": auth.make_admin_token(admin_id, version, time.time()), "username": username}
 
     @router.get("/api/admin/me")
     def me(admin_id: int = Depends(auth.current_admin)):
