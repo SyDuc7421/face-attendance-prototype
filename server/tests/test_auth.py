@@ -52,7 +52,7 @@ def test_wrong_password_and_unknown_code_are_401(client):
 
 def test_expired_token_is_401(client):
     signup(client)
-    old = auth.make_token(1, time.time() - 30 * 86400 - 1)
+    old = auth.make_token(1, 0, time.time() - 30 * 86400 - 1)
     assert whoami(client, old).status_code == 401
     assert whoami(client, "garbage").status_code == 401
     assert client.get("/api/auth/me").status_code == 401

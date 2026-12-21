@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS admins(
 
 # columns added after the first release; applied to old and new databases alike
 NEW_COLUMNS = {
-    "users": {"password_hash": "TEXT"},
+    "users": {"password_hash": "TEXT",
+              "token_version": "INTEGER NOT NULL DEFAULT 0",          # bumped to end every session
+              "must_change_password": "INTEGER NOT NULL DEFAULT 0"},  # set by someone else: owner must change it
     "embeddings": {"model": "TEXT NOT NULL DEFAULT 'arcface_r50'"},
     "logs": {
         "source": "TEXT NOT NULL DEFAULT 'online'",
@@ -34,6 +36,7 @@ NEW_COLUMNS = {
         "recheck_liveness": "REAL",
         "suspicious_time": "INTEGER NOT NULL DEFAULT 0",
     },
+    "admins": {"token_version": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 
@@ -49,6 +52,17 @@ def connect(path: str) -> sqlite3.Connection:
     conn.commit()
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def set_password(conn: sqlite3.Connection, table: str, account_id: int, password_hash: str,
+                 must_change: int | None = None) -> int:
+    """Store a new password and end every session of the account. Returns the new token version.
+    `table` is "users" or "admins"; `must_change` (users only) is left as it is when None. Hold db_lock; commit after."""
+    if must_change is not None:
+        conn.execute(f"UPDATE {table} SET must_change_password=? WHERE id=?", (must_change, account_id))
+    conn.execute(f"UPDATE {table} SET password_hash=?, token_version=token_version+1 WHERE id=?",
+                 (password_hash, account_id))
+    return conn.execute(f"SELECT token_version FROM {table} WHERE id=?", (account_id,)).fetchone()[0]
 
 
 def find_user(conn: sqlite3.Connection, username: str) -> tuple[int, str, str | None] | None:

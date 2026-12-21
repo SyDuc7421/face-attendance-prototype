@@ -51,13 +51,13 @@ def _sign(payload: str, scope: str = "") -> str:
     return base64.urlsafe_b64encode(mac).decode().rstrip("=")
 
 
-def make_token(user_id: int, now: float) -> str:
-    payload = f"{user_id}.{int(now + TOKEN_TTL)}"
+def make_token(user_id: int, version: int, now: float) -> str:
+    payload = f"{user_id}.{version}.{int(now + TOKEN_TTL)}"
     return f"{payload}.{_sign(payload)}"
 
 
-def make_admin_token(admin_id: int, now: float) -> str:
-    payload = f"{admin_id}.{int(now + ADMIN_TOKEN_TTL)}"
+def make_admin_token(admin_id: int, version: int, now: float) -> str:
+    payload = f"{admin_id}.{version}.{int(now + ADMIN_TOKEN_TTL)}"
     return f"{payload}.{_sign(payload, 'admin.')}"
 
 
@@ -66,13 +66,18 @@ def _signed_in(request: Request, authorization: str, scope: str, table: str) -> 
     payload, _, signature = token.rpartition(".")
     if scheme != "Bearer" or not hmac.compare_digest(signature.encode(), _sign(payload, scope).encode()):
         raise HTTPException(401, "Not signed in")
-    account_id, expires = (int(part) for part in payload.split("."))
+    try:
+        account_id, version, expires = (int(part) for part in payload.split("."))
+    except ValueError:      # e.g. a token from before versions existed
+        raise HTTPException(401, "Not signed in")
     if time.time() >= expires:
         raise HTTPException(401, "Your session has expired")
     with request.app.state.db_lock:     # one shared SQLite connection for every worker thread
-        exists = request.app.state.db.execute(f"SELECT 1 FROM {table} WHERE id=?", (account_id,)).fetchone()
-    if not exists:
+        row = request.app.state.db.execute(f"SELECT token_version FROM {table} WHERE id=?", (account_id,)).fetchone()
+    if not row:
         raise HTTPException(401, "This account no longer exists")
+    if row[0] != version:
+        raise HTTPException(401, "Your session has ended. Sign in again.")
     return account_id
 
 

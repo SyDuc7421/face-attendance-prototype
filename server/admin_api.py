@@ -36,11 +36,11 @@ def build_router(core) -> APIRouter:
     def login(username: str = Form(...), password: str = Form(...)):
         auth.secret()
         with core.db_lock:
-            row = core.db.execute("SELECT id, username, password_hash FROM admins WHERE username=?",
+            row = core.db.execute("SELECT id, username, password_hash, token_version FROM admins WHERE username=?",
                                   (username.strip(),)).fetchone()
         if not row or not auth.check_password(password, row[2]):
             raise HTTPException(401, "Wrong username or password")
-        return {"token": auth.make_admin_token(row[0], time.time()), "username": row[1]}
+        return {"token": auth.make_admin_token(row[0], row[3], time.time()), "username": row[1]}
 
     @router.get("/api/admin/me")
     def me(admin_id: int = Depends(auth.current_admin)):

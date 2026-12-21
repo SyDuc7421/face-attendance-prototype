@@ -58,7 +58,7 @@ def test_app_token_is_not_an_admin_token_and_back(client):
 
 
 def test_expired_admin_token_is_401(client):
-    old = auth.make_admin_token(1, time.time() - auth.ADMIN_TOKEN_TTL - 1)
+    old = auth.make_admin_token(1, 0, time.time() - auth.ADMIN_TOKEN_TTL - 1)
     assert client.get("/api/admin/me", headers={"Authorization": f"Bearer {old}"}).status_code == 401
 
 

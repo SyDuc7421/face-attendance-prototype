@@ -47,10 +47,11 @@ def build_router(core) -> APIRouter:
     router = APIRouter()
 
     def session(user_id: int) -> dict:
-        code, name = core.db.execute("SELECT code, name FROM users WHERE id=?", (user_id,)).fetchone()
+        code, name, version = core.db.execute("SELECT code, name, token_version FROM users WHERE id=?",
+                                              (user_id,)).fetchone()
         has_template = core.db.execute(
             "SELECT 1 FROM embeddings WHERE user_id=? AND model='mbf'", (user_id,)).fetchone() is not None
-        return {"token": auth.make_token(user_id, time.time()),
+        return {"token": auth.make_token(user_id, version, time.time()),
                 "user": {"id": user_id, "code": code, "name": name, "has_template": has_template}}
 
     @router.post("/api/auth/signup")
