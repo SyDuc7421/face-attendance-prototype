@@ -160,7 +160,7 @@ def admin_change(client, token, old, new):
 def test_admin_change_password_ends_other_admin_sessions(client):
     first = client.post("/api/admin/login", data=ADMIN, headers=NONE).json()["token"]
     second = client.post("/api/admin/login", data=ADMIN, headers=NONE).json()["token"]
-    assert admin_change(client, first, "nope", "new-admin-pass").status_code == 401
+    assert admin_change(client, first, "nope", "new-admin-pass").status_code == 400   # 401 would sign the web out
     out = admin_change(client, first, ADMIN["password"], "new-admin-pass").json()
     assert client.get("/api/users", headers=bearer(out["token"])).status_code == 200
     for old in (first, second):

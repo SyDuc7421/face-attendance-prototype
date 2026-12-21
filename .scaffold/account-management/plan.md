@@ -15,7 +15,7 @@
 - 403 detail for the forced change: exactly `password_change_required`.
 - New password (change): 8 to 72 bytes (`len(password.encode())`), different from the old one.
 - Temporary password: 10 characters from `ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789`, via `secrets`.
-- Wrong old password: 400 on `/api/me/password`, 401 on `/api/admin/password`.
+- Wrong old password: 400 on `/api/me/password` and `/api/admin/password` (ruling in Task 4: 401 signed the web out).
 - `POST /api/auth/signup` no longer exists (404).
 - Server tests: `.venv/bin/python -m pytest`. iOS: `ios/test.sh`, `ios/typecheck.sh` on a Mac with Xcode (not runnable in the Linux container).
 - Commits end with the session's attribution lines.

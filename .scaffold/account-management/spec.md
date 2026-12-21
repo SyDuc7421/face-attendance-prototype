@@ -76,8 +76,8 @@ employee's password.
 | `POST /api/admin/password` | admin | form `old_password`, `new_password` → same for the admin; returns a fresh admin token. |
 | `GET /api/users` | admin | Adds `must_change_password` and `has_face` per row, for the Data tab. |
 
-- New password: 8 to 72 bytes, different from the old one. Wrong old password: 401 on `/api/admin/password`,
-  but **400** on `/api/me/password` (the app treats 401 as "signed out").
+- New password: 8 to 72 bytes, different from the old one. Wrong old password: **400** on both
+  `/api/me/password` and `/api/admin/password` (the app and the web treat 401 as "signed out").
 - Temporary password: 10 characters from an unambiguous alphabet (no `0O1lI`), from `secrets`.
 
 ### Shell command

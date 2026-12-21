@@ -237,6 +237,9 @@
   .login { max-width:380px; margin:48px auto; }
   .admin { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--mute); }
   .admin[hidden] { display:none; }
+  dialog.card { padding:0; width:min(380px, 92vw); color:inherit; }
+  dialog::backdrop { background:rgb(0 0 0 / .35); }
+  .temp-pass { font:600 18px var(--mono); letter-spacing:.04em; }
   .data-stack { display:flex; flex-direction:column; gap:24px; }
 
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
@@ -260,7 +263,7 @@
       <button role="tab" id="t-data" aria-controls="p-data" aria-selected="false" tabindex="-1" hidden>Data</button>
     </div>
     <div class="server" id="server"><i></i><span id="serverTxt">Connecting to server…</span></div>
-    <div class="admin" id="adminBox" hidden><span id="adminName"></span><button class="btn sm" id="adminOut" type="button">Sign out</button></div>
+    <div class="admin" id="adminBox" hidden><span id="adminName"></span><button class="btn sm" id="adminPass" type="button">Change password</button><button class="btn sm" id="adminOut" type="button">Sign out</button></div>
     <button class="btn sm" id="adminIn" type="button">Admin sign in</button>
   </div>
 </header>
@@ -405,7 +408,9 @@
   <div class="data-stack">
     <div class="card">
       <div class="card-h"><h2>Enrolled people <span class="sub" id="usersCount"></span></h2>
-        <input class="search" type="search" id="userSearch" placeholder="Search by name or username" aria-label="Search enrolled people"></div>
+        <div class="actions"><input class="search" type="search" id="userSearch" placeholder="Search by name or username" aria-label="Search enrolled people">
+          <button class="btn sm primary" id="newAccBtn" type="button">New account</button></div></div>
+      <div class="card-b" id="usersMsg" hidden></div>
       <div class="tbl-wrap"><table>
         <thead><tr><th>Name</th><th>Username</th><th class="num">Samples</th><th>Enrolled on</th><th><span class="sr">Actions</span></th></tr></thead>
         <tbody id="usersBody"></tbody></table></div>
@@ -420,6 +425,32 @@
     </div>
   </div>
 </section>
+
+<!-- =================== DIALOGS =================== -->
+<dialog class="card" id="newAccDlg">
+  <form id="newAccForm" method="dialog">
+    <div class="card-h"><h2>New account</h2></div>
+    <div class="card-b">
+      <label class="field"><span>Username</span><input type="text" id="naCode" placeholder="e.g. an.nguyen" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <label class="field"><span>Full name</span><input type="text" id="naName" placeholder="e.g. Nguyen Van An" autocomplete="off" required></label>
+      <label class="field"><span>Initial password</span><input type="text" id="naPass" maxlength="72" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <div class="actions"><button class="btn primary" type="submit" value="ok">Create</button><button class="btn" type="button" data-close>Cancel</button></div>
+      <div class="note" id="naMsg" role="status" aria-live="polite">The person signs in to the app with these and must choose a new password. They enrol their face there, or you do it with Update face.</div>
+    </div>
+  </form>
+</dialog>
+<dialog class="card" id="passDlg">
+  <form id="passForm" method="dialog">
+    <div class="card-h"><h2>Change your password</h2></div>
+    <div class="card-b">
+      <label class="field"><span>Current password</span><input type="password" id="pwOld" autocomplete="current-password" maxlength="72" required></label>
+      <label class="field"><span>New password</span><input type="password" id="pwNew" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+      <label class="field"><span>New password again</span><input type="password" id="pwNew2" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+      <div class="actions"><button class="btn primary" type="submit" value="ok">Change password</button><button class="btn" type="button" data-close>Cancel</button></div>
+      <div class="note" id="pwMsg" role="status" aria-live="polite">At least 8 characters. Your other signed-in browsers will be signed out.</div>
+    </div>
+  </form>
+</dialog>
 
 <!-- =================== ADMIN SIGN IN (Enroll and Data) =================== -->
 <section id="p-login" hidden>
@@ -489,6 +520,34 @@ async function adminFetch(path, opts = {}) {
   return r;
 }
 $("adminOut").onclick = () => signOut();
+async function adminPost(path, fields = {}) {
+  const fd = new FormData(); Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+  const r = await adminFetch(path, { method: "POST", body: fd });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.status);
+  return d;
+}
+document.querySelectorAll("dialog [data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+function formNote(id, text, kind) { $(id).textContent = text; $(id).className = "note" + (kind ? " " + kind : ""); }
+$("adminPass").onclick = () => { $("passForm").reset(); formNote("pwMsg", "At least 8 characters. Your other signed-in browsers will be signed out."); $("passDlg").showModal(); };
+$("passForm").onsubmit = async e => {
+  e.preventDefault();
+  if ($("pwNew").value !== $("pwNew2").value) return formNote("pwMsg", "The new passwords differ.", "err");
+  try {
+    const d = await adminPost("/api/admin/password", { old_password: $("pwOld").value, new_password: $("pwNew").value });
+    admin = d; localStorage.setItem("admin", JSON.stringify(d));
+    formNote("pwMsg", "Password changed.", "ok"); $("passForm").reset();
+  } catch (err) { if (admin) formNote("pwMsg", "Could not change it: " + err.message, "err"); else $("passDlg").close(); }
+};
+$("newAccBtn").onclick = () => { $("newAccForm").reset(); formNote("naMsg", "The person signs in to the app with these and must choose a new password. They enrol their face there, or you do it with Update face."); $("newAccDlg").showModal(); };
+$("newAccForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const d = await adminPost("/api/users", { code: $("naCode").value.trim(), name: $("naName").value.trim(), password: $("naPass").value });
+    $("newAccDlg").close(); showUsersMsg(`Created ${esc(d.name)} (${esc(d.code)}). Give them the username and initial password.`, "ok"); loadData();
+  } catch (err) { if (admin) formNote("naMsg", "Could not create it: " + err.message, "err"); else $("newAccDlg").close(); }
+};
+function showUsersMsg(html, kind) { $("usersMsg").hidden = false; $("usersMsg").innerHTML = `<div class="note ${kind || ""}" role="status">${html}</div>`; }
 $("adminIn").onclick = () => { selectTab("data"); $("loginUser").focus(); };
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
@@ -785,9 +844,9 @@ function renderUsers() {
   const q = $("userSearch").value.trim().toLowerCase();
   const rows = users.filter(u => !q || u.name.toLowerCase().includes(q) || u.code.toLowerCase().includes(q));
   $("usersCount").textContent = users.length ? `(${users.length})` : "";
-  $("usersBody").innerHTML = rows.map(u => `<tr><td><div class="who-in">${avatar(u.name, u.code)}<span>${esc(u.name)}</span></div></td><td class="mono">${esc(u.code)}</td>
+  $("usersBody").innerHTML = rows.map(u => `<tr><td><div class="who-in">${avatar(u.name, u.code)}<span>${esc(u.name)}</span>${u.has_face ? "" : ' <span class="pill">No face yet</span>'}${u.must_change_password ? ' <span class="pill">Must change password</span>' : ""}</div></td><td class="mono">${esc(u.code)}</td>
     <td class="num mono">${u.samples}</td><td class="mono">${esc(u.created_at.replace("T", " ").slice(0, 16))}</td>
-    <td class="num"><button class="btn sm" type="button" data-edit="${u.id}" aria-label="Update face of ${esc(u.name)}">Update face</button> <button class="btn sm danger" type="button" data-del="${u.id}" aria-label="Delete ${esc(u.name)}">Delete</button></td></tr>`).join("")
+    <td class="num"><button class="btn sm" type="button" data-reset="${u.id}" aria-label="Reset password of ${esc(u.name)}">Reset password</button> <button class="btn sm" type="button" data-edit="${u.id}" aria-label="Update face of ${esc(u.name)}">Update face</button> <button class="btn sm danger" type="button" data-del="${u.id}" aria-label="Delete ${esc(u.name)}">Delete</button></td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">${users.length ? "No matching results." : "Nobody is enrolled yet. Open the Enroll tab to add the first person."}</td></tr>`;
 }
 async function loadData() {
@@ -802,6 +861,17 @@ $("userSearch").oninput = renderUsers;
 $("usersBody").onclick = async e => {
   const edit = users.find(x => x.id == e.target.dataset.edit);
   if (edit) { clearShots(); setEditing(edit); note(`New photos will replace all ${edit.samples} current samples. At least 3 usable photos are needed.`); selectTab("enr", true); return; }
+  const target = users.find(x => x.id == e.target.dataset.reset);
+  if (target) {
+    if (!confirm(`Reset the password of ${target.name} (${target.code})? Their phone is signed out, and they must choose a new password at the next sign-in.`)) return;
+    try {
+      const { password } = await adminPost(`/api/users/${target.id}/reset-password`);
+      showUsersMsg(`Temporary password for ${esc(target.name)} (${esc(target.code)}): <span class="temp-pass" id="tempPass">${esc(password)}</span> <button class="btn sm" type="button" id="copyPass">Copy</button><br>It is shown only now.`, "ok");
+      $("copyPass").onclick = () => navigator.clipboard.writeText(password).then(() => $("copyPass").textContent = "Copied");
+      loadData();
+    } catch (err) { if (admin) showUsersMsg("Could not reset it: " + esc(err.message), "err"); }
+    return;
+  }
   const id = e.target.dataset.del; if (!id) return;
   const u = users.find(x => x.id == id); if (!confirm(`Delete ${u ? u.name : "this person"} and all of their attendance log?`)) return;
   try { await adminFetch("/api/users/" + id, { method: "DELETE" }); } catch { return; }

@@ -52,7 +52,7 @@ def build_router(core) -> APIRouter:
             username, stored = core.db.execute("SELECT username, password_hash FROM admins WHERE id=?",
                                                (admin_id,)).fetchone()
             if not auth.check_password(old_password, stored):
-                raise HTTPException(401, "The current password is wrong")
+                raise HTTPException(400, "The current password is wrong")   # 401 would sign the web out
             version = database.set_password(core.db, "admins", admin_id, auth.hash_password(new_password))
             core.db.commit()
         return {"token": auth.make_admin_token(admin_id, version, time.time()), "username": username}
