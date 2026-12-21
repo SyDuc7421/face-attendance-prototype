@@ -10,6 +10,8 @@ struct FaceApp: App {
             Group {
                 if model.user == nil || model.needsLogin {
                     LoginView()
+                } else if model.mustChangePassword {
+                    NavigationStack { ChangePasswordView(forced: true) }
                 } else if model.user?.hasTemplate == false {
                     NavigationStack { EnrollView() }
                 } else {

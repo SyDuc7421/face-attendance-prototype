@@ -101,7 +101,7 @@ struct AttendanceView: View {
 
     var body: some View {
         CheckInScreen(punch: punch, busy: busy, enabled: cameraReady, session: camera.session) { busy = true }
-            .toolbar { SignOutButton().tint(.ink) }
+            .toolbar { AccountMenu().tint(.ink) }
             .task {
                 do {
                     try await camera.start()
@@ -126,6 +126,9 @@ struct AttendanceView: View {
                 punch = Punch(try await model.checkIn(frame))
             } catch APIError.unauthorized {
                 model.needsLogin = true
+                return
+            } catch APIError.passwordChangeRequired {
+                model.requirePasswordChange()
                 return
             } catch {
                 punch = .refused("Not checked in", describe(error))

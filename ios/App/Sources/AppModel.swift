@@ -54,20 +54,32 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func signIn(code: String, name: String?, password: String) async throws {
+    /// The password was set by an admin: nothing else works until the user picks their own.
+    var mustChangePassword: Bool { user?.mustChangePassword == true }
+
+    func signIn(code: String, password: String) async throws {
         guard let url = URL(string: serverURL), url.host != nil else { throw APIError.server(0, "Invalid server address") }
         api = APIClient(baseURL: url, store: secrets)
         services = nil
         UserDefaults.standard.set(serverURL, forKey: "serverURL")
-        let session = if let name {
-            try await api.signup(code: code, name: name, password: password)
-        } else {
-            try await api.login(code: code, password: password)
-        }
+        let session = try await api.login(code: code, password: password)
         if templates.load(userCode: session.user.code) == nil { try? templates.clear() }   // never keep another person's
         save(session.user)
         needsLogin = false
         await refresh()
+    }
+
+    /// Ends the account's other sessions; this device keeps the new token.
+    func changePassword(old: String, new: String) async throws {
+        let session = try await api.changePassword(old: old, new: new)
+        save(session.user)
+        await refresh()
+    }
+
+    /// A call answered that the password must be changed first (e.g. an admin reset it).
+    func requirePasswordChange() {
+        guard let user else { return }
+        save(User(id: user.id, code: user.code, name: user.name, hasTemplate: user.hasTemplate, mustChangePassword: true))
     }
 
     /// On launch, on returning to the foreground and when the network comes back.
@@ -94,7 +106,7 @@ final class AppModel: ObservableObject {
 
     func sync() async {
         let pipeline = await pipeline.value
-        guard !needsLogin, let services = try? currentServices(pipeline) else { return }
+        guard !needsLogin, !mustChangePassword, let services = try? currentServices(pipeline) else { return }
         let report = await services.sync.syncNow()
         if report.needsLogin { needsLogin = true }
         if report.sent > 0 || report.offline { serverReachable = !report.offline }
@@ -132,10 +144,12 @@ final class AppModel: ObservableObject {
             let template = try await api.template()
             serverReachable = true
             try templates.save(template, userCode: user.code)
-            save(User(id: user.id, code: user.code, name: user.name, hasTemplate: true))
+            save(User(id: user.id, code: user.code, name: user.name, hasTemplate: true, mustChangePassword: false))
         } catch APIError.noTemplate {
             try? templates.clear()
-            save(User(id: user.id, code: user.code, name: user.name, hasTemplate: false))
+            save(User(id: user.id, code: user.code, name: user.name, hasTemplate: false, mustChangePassword: false))
+        } catch APIError.passwordChangeRequired {
+            requirePasswordChange()
         } catch APIError.unauthorized {
             needsLogin = true
         } catch APIError.offline {

@@ -20,7 +20,7 @@ struct EnrollView: View {
             running.toggle()
             if running { attempt += 1 } else { show("Enrollment cancelled", "No photos were sent.") }
         }
-        .toolbar { SignOutButton() }
+        .toolbar { AccountMenu() }
         .task(id: running ? attempt : 0) { if running { await enroll() } }
         .onDisappear { running = false; camera.stop() }
     }
@@ -63,6 +63,8 @@ struct EnrollView: View {
             if result.ok { await model.refreshTemplate() }
         } catch APIError.unauthorized {
             model.needsLogin = true
+        } catch APIError.passwordChangeRequired {
+            model.requirePasswordChange()
         } catch APIError.server(409, let message) {     // an admin enrolled this face in the meantime
             show("Already enrolled", message)
             await model.refreshTemplate()
@@ -242,14 +244,21 @@ private struct Flash: View {
     }
 }
 
-struct SignOutButton: View {
+/// "Change password" (unless the screen is the forced change itself) and "Sign out".
+struct AccountMenu: View {
+    var changePassword = true
     @EnvironmentObject private var model: AppModel
     @State private var confirming = false
+    @State private var changing = false
 
     var body: some View {
-        Button("Sign out") {
-            if model.pendingCount > 0 { confirming = true } else { model.signOut() }
+        Menu("Account") {
+            if changePassword { Button("Change password") { changing = true } }
+            Button("Sign out", role: .destructive) {
+                if model.pendingCount > 0 { confirming = true } else { model.signOut() }
+            }
         }
+        .sheet(isPresented: $changing) { NavigationStack { ChangePasswordView(forced: false) } }
         .confirmationDialog("\(model.pendingCount) entries not sent yet", isPresented: $confirming, titleVisibility: .visible) {
             Button("Delete and sign out", role: .destructive) { model.signOut() }
             Button("Cancel", role: .cancel) {}
