@@ -59,7 +59,7 @@ final class SyncTests: XCTestCase {
 
     func testUnreadableEntriesAreReportedAndKept() async throws {
         try fill(2)
-        try secrets.set(Data(repeating: 1, count: 32), "queue-key")     // e.g. restored onto a new phone
+        secrets.set(Data(repeating: 1, count: 32), "queue-key")     // e.g. restored onto a new phone
         queue = try OfflineQueue(dbURL: queueURL, secrets: secrets)
         try queue.add(pendingItem("id100", at: 100), frame: Data([1]))
         sync = SyncService(api: api, queue: queue, userCode: "A", clock: Clock().device)

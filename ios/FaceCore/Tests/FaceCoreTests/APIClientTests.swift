@@ -51,7 +51,7 @@ final class APIClientTests: XCTestCase {
     }
 
     func testChangePasswordStoresNewToken() async throws {
-        try secrets.set(Data("OLD".utf8), "token")
+        secrets.set(Data("OLD".utf8), "token")
         StubProtocol.handler = { request, body in
             XCTAssertEqual(request.url!.path, "/api/me/password")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer OLD")
