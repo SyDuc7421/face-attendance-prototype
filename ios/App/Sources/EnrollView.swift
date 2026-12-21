@@ -244,7 +244,6 @@ private struct Flash: View {
     }
 }
 
-/// "Change password" (unless the screen is the forced change itself) and "Sign out".
 struct AccountMenu: View {
     var changePassword = true
     @EnvironmentObject private var model: AppModel

@@ -426,7 +426,6 @@
   </div>
 </section>
 
-<!-- =================== DIALOGS =================== -->
 <dialog class="card" id="newAccDlg">
   <form id="newAccForm" method="dialog">
     <div class="card-h"><h2>New account</h2></div>
@@ -452,7 +451,6 @@
   </form>
 </dialog>
 
-<!-- =================== ADMIN SIGN IN (Enroll and Data) =================== -->
 <section id="p-login" hidden>
   <form class="card login" id="loginForm">
     <div class="card-h"><h2>Admin sign in</h2></div>
@@ -500,30 +498,39 @@ const REASON = { no_face:"No face", too_small:"Small or blurry", spoof:"Possible
 
 let cfg = { match_threshold: 0.4, liveness_threshold: 0.5 };
 
-/* ---------- admin sign-in: Enroll, Data and the today list need it ---------- */
-let admin = JSON.parse(localStorage.getItem("admin") || "null");   // { token, username }
+let admin = JSON.parse(localStorage.getItem("admin") || "null");
 let wantedTab = null;
-function showAdmin() {   // Enroll and Data tabs exist only for a signed-in admin
+function showAdmin() {
   $("adminBox").hidden = $("t-enr").hidden = $("t-data").hidden = !admin;
   $("adminIn").hidden = !!admin; $("adminName").textContent = admin ? admin.username : "";
 }
 function storedAdmin() { return JSON.parse(localStorage.getItem("admin") || "null"); }
+function adoptNewerStoredAdmin() {
+  const stored = storedAdmin();
+  if (stored && stored.token !== admin?.token) { admin = stored; showAdmin(); }
+}
+function forgetStoredAdmin(sessionEnded) {
+  if (!sessionEnded || storedAdmin()?.token === admin?.token) localStorage.removeItem("admin");
+}
 function signOut(msg) {
-  // another tab may have stored a newer session (e.g. after a password change): leave that one alone
-  if (storedAdmin()?.token === admin?.token) localStorage.removeItem("admin");
+  forgetStoredAdmin(!!msg);
   admin = null; showAdmin();
-  $("usersMsg").hidden = true; $("usersMsg").innerHTML = "";   // e.g. a temporary password
+  $("usersMsg").hidden = true; $("usersMsg").innerHTML = "";
 
   $("loginMsg").textContent = msg || "Enroll and Data are for admins only."; $("loginMsg").className = "note" + (msg ? " err" : "");
   const t = tabs.find(t => $("t-" + t).getAttribute("aria-selected") === "true");
-  selectTab(msg ? t : "att");   // an ended session keeps the sign-in form on the tab it was on
+  selectTab(msg ? t : "att");
 }
 async function adminFetch(path, opts = {}) {
-  const stored = storedAdmin();     // another tab may have signed in or changed the password
-  if (stored && stored.token !== admin?.token) { admin = stored; showAdmin(); }
+  adoptNewerStoredAdmin();
   if (!admin) throw new Error("Not signed in");
-  const r = await fetch(API + path, { ...opts, headers: { ...opts.headers, Authorization: "Bearer " + admin.token } });
-  if (r.status === 401) { signOut("Your admin session ended. Sign in again."); throw new Error("Not signed in"); }
+  const sent = admin.token;
+  const r = await fetch(API + path, { ...opts, headers: { ...opts.headers, Authorization: "Bearer " + sent } });
+  if (r.status === 401) {
+    adoptNewerStoredAdmin();
+    if (admin && admin.token !== sent) return adminFetch(path, opts);
+    signOut("Your admin session ended. Sign in again."); throw new Error("Not signed in");
+  }
   return r;
 }
 $("adminOut").onclick = () => signOut();
@@ -588,7 +595,7 @@ function selectTab(name, focus) {
 }
 tabs.forEach(t => $("t-" + t).onclick = () => selectTab(t));
 document.querySelector("[role=tablist]").addEventListener("keydown", e => {
-  if (!admin) return;     // Check in is the only tab
+  if (!admin) return;
   const i = tabs.findIndex(t => $("t-" + t).getAttribute("aria-selected") === "true");
   if (e.key === "ArrowRight") selectTab(tabs[(i + 1) % 3], true);
   if (e.key === "ArrowLeft") selectTab(tabs[(i + 2) % 3], true);

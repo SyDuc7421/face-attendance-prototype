@@ -64,6 +64,26 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(secrets.get("token"), Data("NEW".utf8))
     }
 
+    func testUnauthorizedWithReplacedTokenRetriesWithNewOne() async throws {
+        secrets.set(Data("OLD".utf8), "token")
+        StubProtocol.handler = { request, _ in
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer OLD" {
+                self.secrets.set(Data("NEW".utf8), "token")
+                return (401, self.json(#"{"detail":"Your session has ended. Sign in again."}"#))
+            }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer NEW")
+            return (200, self.json(#"{"status":"ok","liveness":0.9,"similarity":0.8,"name":"An"}"#))
+        }
+        let result = try await api.attendance(frame: Data([1]))
+        XCTAssertEqual(result.status, "ok")
+    }
+
+    func testUnauthorizedWithUnchangedTokenStillThrows() async {
+        secrets.set(Data("OLD".utf8), "token")
+        StubProtocol.handler = { _, _ in (401, self.json(#"{"detail":"x"}"#)) }
+        await assertThrows(.unauthorized) { _ = try await self.api.template() }
+    }
+
     func testBrokenGatewayOrCaptivePortalCountsAsOffline() async {
         for status in [502, 503, 504] {
             StubProtocol.handler = { _, _ in (status, self.json("Bad Gateway")) }

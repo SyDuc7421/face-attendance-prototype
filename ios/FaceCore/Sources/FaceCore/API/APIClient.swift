@@ -80,8 +80,9 @@ public actor APIClient {
         request.httpMethod = method
         request.httpBody = body
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        if let token = store.get("token") {
-            request.setValue("Bearer \(String(decoding: token, as: UTF8.self))", forHTTPHeaderField: "Authorization")
+        let sentToken = store.get("token")
+        if let sentToken {
+            request.setValue("Bearer \(String(decoding: sentToken, as: UTF8.self))", forHTTPHeaderField: "Authorization")
         }
         let data: Data, response: URLResponse
         do {
@@ -94,7 +95,12 @@ public actor APIClient {
         guard status == 200 else {
             let detail = (try? JSONDecoder().decode(Failure.self, from: data))?.detail
                 ?? String(decoding: data, as: UTF8.self)
-            if status == 401 { throw APIError.unauthorized }
+            if status == 401 {
+                if sentToken != nil, store.get("token") != sentToken {
+                    return try await perform(path, method: method, body: body, contentType: contentType, timeout: timeout)
+                }
+                throw APIError.unauthorized
+            }
             if status == 404 && detail == "no_template" { throw APIError.noTemplate }
             if status == 403 && detail == "password_change_required" { throw APIError.passwordChangeRequired }
             // a proxy without its backend is as good as no network, except while signing in

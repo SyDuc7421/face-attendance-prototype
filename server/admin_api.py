@@ -1,4 +1,3 @@
-"""Web admin accounts: seeded from the environment, signed in at /api/admin/login."""
 from __future__ import annotations
 
 import os
@@ -11,7 +10,6 @@ import auth
 
 
 def seed_admin(conn) -> None:
-    """Create ADMIN_USERNAME with ADMIN_PASSWORD if no admin has that name. Never changes an existing password."""
     username = os.environ.get("ADMIN_USERNAME", "").strip()
     password = os.environ.get("ADMIN_PASSWORD", "")
     if not username and not password:
@@ -29,7 +27,6 @@ def seed_admin(conn) -> None:
 
 
 def build_router(core) -> APIRouter:
-    """`core` is the app module: it owns the database and its lock."""
     router = APIRouter()
 
     @router.post("/api/admin/login")

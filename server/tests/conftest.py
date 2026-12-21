@@ -58,7 +58,6 @@ ADMIN = {"username": "admin", "password": "admin-pass"}
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    """Signed in as the seeded web admin; per-request headers override it."""
     monkeypatch.setenv("TOKEN_SECRET", "test-secret")
     monkeypatch.setenv("ADMIN_USERNAME", ADMIN["username"])
     monkeypatch.setenv("ADMIN_PASSWORD", ADMIN["password"])
@@ -77,13 +76,11 @@ def web_enroll(client, code: str, person: int, name: str = "An", password: str |
 
 
 def activate(client, code: str, initial: str, new: str = "pw123456") -> dict:
-    """Session of an account an admin made, after its owner chose a password."""
     token = client.post("/api/auth/login", data={"code": code, "password": initial}).json()["token"]
     return client.post("/api/me/password", data={"old_password": initial, "new_password": new},
                        headers={"Authorization": f"Bearer {token}"}).json()
 
 
 def app_user(client, code: str = "ann", password: str = "pw123456", name: str = "An") -> dict:
-    """Session of a ready app account: created by the admin, password chosen by its owner."""
     client.post("/api/users", data={"code": code, "name": name, "password": "initial-pw"})
     return activate(client, code, "initial-pw", password)

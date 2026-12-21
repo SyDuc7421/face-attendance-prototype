@@ -54,7 +54,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The password was set by an admin: nothing else works until the user picks their own.
     var mustChangePassword: Bool { user?.mustChangePassword == true }
 
     func signIn(code: String, password: String) async throws {
@@ -69,14 +68,12 @@ final class AppModel: ObservableObject {
         await refresh()
     }
 
-    /// Ends the account's other sessions; this device keeps the new token.
     func changePassword(old: String, new: String) async throws {
         let session = try await api.changePassword(old: old, new: new)
         save(session.user)
         await refresh()
     }
 
-    /// A call answered that the password must be changed first (e.g. an admin reset it).
     func requirePasswordChange() {
         guard let user else { return }
         save(User(id: user.id, code: user.code, name: user.name, hasTemplate: user.hasTemplate, mustChangePassword: true))

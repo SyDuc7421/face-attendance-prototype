@@ -1,7 +1,6 @@
 import FaceCore
 import SwiftUI
 
-/// Forced after an admin set the password (new account or reset), or opened from the account menu.
 struct ChangePasswordView: View {
     let forced: Bool
     @EnvironmentObject private var model: AppModel

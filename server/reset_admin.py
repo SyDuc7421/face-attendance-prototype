@@ -13,12 +13,11 @@ import sys
 import auth
 import db as database
 
-BUSY_TIMEOUT = 5   # seconds to wait for the running server to finish a write
+BUSY_TIMEOUT_SECONDS = 5
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db"))
 
 
 def reset(conn, username: str, password: str) -> bool:
-    """New password for the admin; ends their sessions. False if no admin has that username."""
     row = conn.execute("SELECT id FROM admins WHERE username=?", (username,)).fetchone()
     if row is None:
         return False
@@ -32,7 +31,7 @@ def main() -> None:
         raise SystemExit(__doc__)
     username = sys.argv[1]
     conn = database.connect(DB_PATH)
-    conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
+    conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_SECONDS * 1000)}")
     if conn.execute("SELECT 1 FROM admins WHERE username=?", (username,)).fetchone() is None:
         raise SystemExit(f"No admin named {username}. Nothing changed.")
     password = getpass.getpass("New password: ")

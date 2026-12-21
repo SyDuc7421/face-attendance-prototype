@@ -97,7 +97,7 @@ def test_web_enroll_new_account_must_change(client):
 def test_legacy_default_password_must_change(client):
     app_module.db.execute("INSERT INTO users(code,name,created_at) VALUES('old1','Cu','x')")
     app_module.db.commit()
-    app_module.mobile_api.set_default_passwords(app_module.db)
+    app_module.mobile_api.migrate_passwordless_accounts(app_module.db)
     assert login(client, "old1", "old1").json()["user"]["must_change_password"] is True
 
 
@@ -112,7 +112,7 @@ def test_change_password_clears_flag_and_ends_other_sessions(client):
     assert out.status_code == 200 and out.json()["user"]["must_change_password"] is False
     assert client.get("/api/auth/me", headers=bearer(a)).status_code == 401
     assert client.get("/api/auth/me", headers=bearer(b)).status_code == 401
-    assert client.get("/api/me/template", headers=bearer(out.json()["token"])).status_code == 404   # no_template, not 403
+    assert client.get("/api/me/template", headers=bearer(out.json()["token"])).status_code == 404
     assert login(client, password="new-pass-1").status_code == 200
     assert login(client).status_code == 401
 
@@ -160,7 +160,7 @@ def admin_change(client, token, old, new):
 def test_admin_change_password_ends_other_admin_sessions(client):
     first = client.post("/api/admin/login", data=ADMIN, headers=NONE).json()["token"]
     second = client.post("/api/admin/login", data=ADMIN, headers=NONE).json()["token"]
-    assert admin_change(client, first, "nope", "new-admin-pass").status_code == 400   # 401 would sign the web out
+    assert admin_change(client, first, "nope", "new-admin-pass").status_code == 400
     out = admin_change(client, first, ADMIN["password"], "new-admin-pass").json()
     assert client.get("/api/users", headers=bearer(out["token"])).status_code == 200
     for old in (first, second):
@@ -190,7 +190,6 @@ def test_reset_admin_script(client):
 
 
 def test_default_password_from_an_earlier_release_must_change(client):
-    # a database that already ran the previous release: password set to the username, no flag
     app_module.db.execute("INSERT INTO users(code,name,created_at,password_hash) VALUES('nv07','Cu','x',?)",
                           (auth.hash_password("nv07"),))
     app_module.db.commit()
@@ -247,7 +246,7 @@ def test_password_changed_meanwhile_is_409(client, monkeypatch):
     monkeypatch.setattr(auth, "check_password", check_then_reset)
     assert change(client, token, "initial-pw", "new-pass-1").status_code == 409
     monkeypatch.setattr(auth, "check_password", real_check)
-    assert login(client).status_code == 200     # the password did not change
+    assert login(client).status_code == 200
 
 
 def test_create_existing_username_keeps_the_name(client):
@@ -285,7 +284,7 @@ def test_reset_admin_checks_the_username_before_asking(client, monkeypatch):
 def test_reset_admin_reports_a_busy_database(client, monkeypatch):
     import reset_admin
     monkeypatch.setattr(reset_admin, "DB_PATH", app_module.DB_PATH)
-    monkeypatch.setattr(reset_admin, "BUSY_TIMEOUT", 0.1, raising=False)
+    monkeypatch.setattr(reset_admin, "BUSY_TIMEOUT_SECONDS", 0.1, raising=False)
     monkeypatch.setattr(reset_admin.sys, "argv", ["reset_admin.py", "admin"])
     monkeypatch.setattr(reset_admin.getpass, "getpass", lambda prompt: "new-admin-pass")
     app_module.db.execute("BEGIN IMMEDIATE")
@@ -294,3 +293,18 @@ def test_reset_admin_reports_a_busy_database(client, monkeypatch):
             reset_admin.main()
     finally:
         app_module.db.rollback()
+
+
+def test_login_racing_a_reset_gets_no_session(client, monkeypatch):
+    user_id = insert_user()
+    check = auth.check_password
+
+    def reset_during_check(password, password_hash):
+        ok = check(password, password_hash)
+        with app_module.db_lock:
+            db_module.set_password(app_module.db, "users", user_id, auth.hash_password("reset-pass1"), must_change=1)
+            app_module.db.commit()
+        return ok
+
+    monkeypatch.setattr(auth, "check_password", reset_during_check)
+    assert client.post("/api/auth/login", data={"code": "ann", "password": "pw123456"}).status_code == 401

@@ -15,8 +15,7 @@ def secret(monkeypatch):
     monkeypatch.setenv("TOKEN_SECRET", "test-secret")
 
 
-def signup(client, code="ann", password="pw123456"):
-    """A ready app account (signup itself is gone: the admin creates accounts)."""
+def ready_app_account(client, code="ann", password="pw123456"):
     return app_user(client, code, password)
 
 
@@ -33,7 +32,7 @@ def whoami(client, token):
 
 
 def test_signup_then_login(client):
-    signup(client)
+    ready_app_account(client)
     body = login(client).json()
     assert body["user"] == {"id": 1, "code": "ann", "name": "An", "has_template": False,
                             "must_change_password": False}
@@ -41,13 +40,13 @@ def test_signup_then_login(client):
 
 
 def test_wrong_password_and_unknown_code_are_401(client):
-    signup(client)
+    ready_app_account(client)
     assert login(client, password="nope").status_code == 401
     assert login(client, code="zz").status_code == 401
 
 
 def test_expired_token_is_401(client):
-    signup(client)
+    ready_app_account(client)
     old = auth.make_token(1, 0, time.time() - 30 * 86400 - 1)
     assert whoami(client, old).status_code == 401
     assert whoami(client, "garbage").status_code == 401
@@ -55,7 +54,7 @@ def test_expired_token_is_401(client):
 
 
 def test_deleted_user_token_is_401(client):
-    token = signup(client)["token"]
+    token = ready_app_account(client)["token"]
     client.delete("/api/users/1")
     assert whoami(client, token).status_code == 401
 
@@ -114,7 +113,7 @@ def test_password_over_bcrypt_limit_is_400_not_500(client):
 
 
 def test_concurrent_requests_stay_signed_in(client):
-    token = signup(client)["token"]
+    token = ready_app_account(client)["token"]
     with ThreadPoolExecutor(12) as pool:
         codes = set(pool.map(lambda _: whoami(client, token).status_code, range(1800)))
     assert codes == {200}
