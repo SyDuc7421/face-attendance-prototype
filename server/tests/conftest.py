@@ -56,6 +56,11 @@ class FakeEngine:
 ADMIN = {"username": "admin", "password": "admin-pass"}
 
 
+@pytest.fixture(autouse=True)
+def embedding_key(monkeypatch):
+    monkeypatch.setenv("EMBEDDING_KEY", "ab" * 32)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("TOKEN_SECRET", "test-secret")

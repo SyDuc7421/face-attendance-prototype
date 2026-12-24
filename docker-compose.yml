@@ -5,6 +5,7 @@ services:
       dockerfile: server/Dockerfile
     environment:
       TOKEN_SECRET: ${TOKEN_SECRET:?set TOKEN_SECRET in .env}
+      EMBEDDING_KEY: ${EMBEDDING_KEY:?set EMBEDDING_KEY in .env}
       ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ORT_THREADS: ${ORT_THREADS:-1}

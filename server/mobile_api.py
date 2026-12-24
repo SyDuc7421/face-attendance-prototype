@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 import auth
 import db as database
+import embedding_crypto
 
 MAX_BATCH = 20
 CLOCK_TOLERANCE = 120   # seconds of wall-clock drift before an offline entry is flagged
@@ -101,7 +102,7 @@ def build_router(core) -> APIRouter:
         if not rows:
             raise HTTPException(404, "no_template")
         return {"version": rows[-1][0], "model": "w600k_mbf", "dim": 512,
-                "vectors": [base64.b64encode(vec).decode() for _, vec in rows],
+                "vectors": [base64.b64encode(embedding_crypto.decrypt(vec, user_id, "mbf")).decode() for _, vec in rows],
                 "match_threshold": core.MBF_MATCH_THRESHOLD, "liveness_threshold": core.LIVENESS_THRESHOLD,
                 "cooldown_sec": core.COOLDOWN_SEC, "min_face_size": core.MIN_FACE_SIZE,
                 "min_det_score": core.MIN_DET_SCORE}
