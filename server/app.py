@@ -14,6 +14,7 @@ from datetime import datetime
 
 import cv2
 import numpy as np
+from cryptography.exceptions import InvalidTag
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 import admin_api
 import auth
 import db as database
+import embedding_crypto
 import mobile_api
 from engine import FaceEngine
 
@@ -65,11 +67,17 @@ def match(vec: np.ndarray) -> tuple[int | None, float]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine, db
+    embedding_crypto.cipher()   # a missing key must stop the server before it touches the database
     db = database.connect(DB_PATH)
+    database.encrypt_plaintext_embeddings(db)
     mobile_api.migrate_passwordless_accounts(db)
     admin_api.seed_admin(db)
     app.state.db, app.state.db_lock = db, db_lock
-    reload_gallery()
+    try:
+        reload_gallery()
+    except InvalidTag as error:
+        raise RuntimeError("Cannot decrypt the stored embeddings: EMBEDDING_KEY is not the one they were "
+                           "encrypted with, or the database was altered") from error
     engine = FaceEngine()
     engine.detector.detect(np.zeros((480, 640, 3), np.uint8))   # warm-up
     yield
@@ -222,8 +230,8 @@ def enroll_frames(code: str, name: str, frames: list[tuple[str, bytes]], passwor
         if replace:
             db.execute("DELETE FROM embeddings WHERE user_id=?", (user_id,))
         db.executemany("INSERT INTO embeddings(user_id,vec,model) VALUES(?,?,?)",
-                       [(user_id, v.tobytes(), "arcface_r50") for v in vecs]
-                       + [(user_id, v.tobytes(), "mbf") for v in mobile_vecs])
+                       [(user_id, embedding_crypto.encrypt(v.tobytes(), user_id, model), model)
+                        for model, samples in (("arcface_r50", vecs), ("mbf", mobile_vecs)) for v in samples])
         db.commit()
         reload_gallery()
     if replace:

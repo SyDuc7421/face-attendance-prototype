@@ -5,12 +5,25 @@ Client (browser webcam) → JPEG over HTTP → server (SCRFD-10G → MiniFASNet 
 ## Run
     pip install -r requirements.txt
     ./download_models.sh            # ~190 MB, once
+    openssl rand -hex 32            # once: save it, see "Embedding key"
+    export EMBEDDING_KEY=<the saved key>
     cd server && uvicorn app:app --host 0.0.0.0 --port 8000
     # open http://localhost:8000
 
 Browsers only allow the camera on `http://localhost` or `https://`. If the server is remote, either
 use an SSH tunnel (`ssh -L 8000:localhost:8000 user@server`) or put it behind HTTPS (nginx/caddy, or
 `uvicorn --ssl-keyfile key.pem --ssl-certfile cert.pem`).
+
+## Embedding key
+Face embeddings are stored encrypted (AES-256-GCM) with `EMBEDDING_KEY`, 64 hex characters from `openssl rand -hex 32`.
+The server does not start without it, so every command below that starts the server needs it exported.
+
+- Keep the same key across restarts, and a copy away from the database and its backups. **Without the key everyone
+  must enrol again**; with another key the server refuses to start.
+- Embeddings stored by an earlier version are encrypted at the first start. Backups made before that still hold them
+  in plain form: delete them. An older server version cannot read the encrypted database.
+- This protects a copied database file or backup, not a compromised server: the key and the decrypted gallery are in
+  its memory.
 
 ## API
 | Method | Path | Purpose |
@@ -43,7 +56,7 @@ Three containers: `caddy` (HTTPS, certificate from Let's Encrypt), `admin-platfo
 passed on, rate limits) and `face-detect-service` (FastAPI + models, downloaded at build time). The database lives
 in the `data` volume.
 
-    cp .env.example .env      # fill in DOMAIN, TOKEN_SECRET and ADMIN_PASSWORD
+    cp .env.example .env      # fill in DOMAIN, TOKEN_SECRET, EMBEDDING_KEY and ADMIN_PASSWORD
     docker compose up -d --build
     # open https://<DOMAIN>/ ; the iOS app uses the same address
 
@@ -114,6 +127,7 @@ only** (upstream README, "License"). Do not ship this prototype commercially wit
 ## Layout
     server/engine.py   SCRFD + ArcFace + MiniFASNet wrappers (onnxruntime only)
     server/app.py      FastAPI + SQLite (users, embeddings, logs), in-memory gallery matrix
+    server/embedding_crypto.py  encryption of stored embeddings
     server/admin_api.py  web admin seed and sign-in
     server/Dockerfile, docker-compose.yml, deploy/   containers (nginx, Caddy)
     client/index.html  single-page UI: Check in / Enroll / Data

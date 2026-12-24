@@ -5,6 +5,7 @@ import numpy as np
 
 import app as app_module
 import db as db_module
+import embedding_crypto
 from conftest import frame, person_vec, web_enroll
 
 OLD_SCHEMA = """
@@ -41,7 +42,7 @@ def test_gallery_ignores_mbf(tmp_path):
     conn.execute("INSERT INTO users(code,name,created_at) VALUES('a','An','x')")
     for model in ("arcface_r50", "mbf"):
         conn.execute("INSERT INTO embeddings(user_id,vec,model) VALUES(1,?,?)",
-                     (person_vec(1).tobytes(), model))
+                     (embedding_crypto.encrypt(person_vec(1).tobytes(), 1, model), model))
     vecs, uids = db_module.load_gallery(conn)
     assert len(vecs) == 1 and list(uids) == [1]
 

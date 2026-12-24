@@ -5,3 +5,4 @@ onnxruntime        # or onnxruntime-gpu on a CUDA server; the macOS wheel includ
 opencv-python-headless
 numpy
 bcrypt
+cryptography
