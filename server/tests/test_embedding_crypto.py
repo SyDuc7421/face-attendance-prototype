@@ -108,6 +108,7 @@ def test_no_plaintext_vector_is_left_in_the_database_file(start):
     path, deleted = app_module.DB_PATH, np.full(512, 0.123, np.float32)
     add_plaintext_user(path)
     conn = sqlite3.connect(path)
+    conn.execute("PRAGMA secure_delete=OFF")     # on by default in some Linux builds, which would hide the leftover
     conn.execute("INSERT INTO embeddings(user_id,vec) VALUES(1,?)", (deleted.tobytes(),))
     conn.commit()
     conn.execute("DELETE FROM embeddings WHERE id=3")
